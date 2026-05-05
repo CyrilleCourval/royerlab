@@ -38,7 +38,7 @@ device = (
     else torch.device("cpu")
 )
 num_cells = 256  # number of cells in each layer i.e. output dim.
-lr = 3e-4
+lr = 1e-3
 max_grad_norm = 1.0
 
 """
@@ -51,13 +51,13 @@ total_frames = 50 * 30
 PPO parameters
 """
 sub_batch_size = 30  # cardinality of the sub-samples gathered from the current data in the inner loop
-num_epochs = 10  # optimization steps per batch of data collected
+num_epochs = 1  # optimization steps per batch of data collected
 clip_epsilon = (
     0.2  # clip value for PPO loss: see the equation in the intro for more context.
 )
 gamma = 0.99
 lmbda = 0.95
-entropy_eps = 1e-4
+entropy_eps = 0
 
 
 base_env = QubitEnv(device=device)
@@ -69,10 +69,10 @@ env = TransformedEnv(
         StepCounter(),
     ),
 )
-print("observation_spec:", env.observation_spec)
+"""print("observation_spec:", env.observation_spec)
 print("reward_spec:", env.reward_spec)
 print("input_spec:", env.input_spec)
-print("action_spec (as defined by input_spec):", env.action_spec)
+print("action_spec (as defined by input_spec):", env.action_spec)"""
 
 check_env_specs(env)
 rollout = env.rollout(3)
@@ -134,9 +134,9 @@ loss_module = ClipPPOLoss(
 )
 
 optim = torch.optim.Adam(loss_module.parameters(), lr)
-scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-    optim, total_frames // frames_per_batch, 0.0
-)
+# scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+#    optim, total_frames // frames_per_batch, 0.0
+# )
 logs = defaultdict(list)
 pbar = tqdm(total=total_frames)
 eval_str = ""
@@ -152,7 +152,7 @@ for i, tensordict_data in enumerate(collector):
             loss_value = (
                 loss_vals["loss_objective"]
                 + loss_vals["loss_critic"]
-                + loss_vals["loss_entropy"]
+                # + loss_vals["loss_entropy"]
             )
             loss_value.backward()
             torch.nn.utils.clip_grad_norm_(loss_module.parameters(), max_grad_norm)
@@ -182,19 +182,9 @@ for i, tensordict_data in enumerate(collector):
             )
             del eval_rollout
     pbar.set_description(", ".join([eval_str, cum_reward_str, stepcount_str, lr_str]))
-    scheduler.step()
+    # scheduler.step()
 
 plt.figure(figsize=(10, 10))
-plt.subplot(2, 2, 1)
 plt.plot(logs["reward"])
 plt.title("training rewards (average)")
-plt.subplot(2, 2, 2)
-plt.plot(logs["step_count"])
-plt.title("Max step count (training)")
-plt.subplot(2, 2, 3)
-plt.plot(logs["eval reward (sum)"])
-plt.title("Return (test)")
-plt.subplot(2, 2, 4)
-plt.plot(logs["eval step_count"])
-plt.title("Max step count (test)")
 plt.savefig("results.pdf")
