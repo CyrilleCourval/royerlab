@@ -1,40 +1,70 @@
-import numpy as np
-import gymnasium as gym
-from gymnasium import spaces, Env
+import torch
+import tqdm
+from tensordict import TensorDict, TensorDictBase
+from tensordict.nn import TensorDictModule
+from torch import nn
 
-
-class QubitEnv(Env):
-    def __init__(self):
-        self.cumulative_reward = 0
-        self.done = False
-
-        self.action_space = spaces.Box(low=0.0, high=1.0)  # a in [0,1]
-        self.observation_space = spaces.Box(low=0.0, high=1.0)
-        self.state = np.array([0.0])  # |g>
-
-    def reset(self, seed=None, options=None):
-        super().reset(seed=seed)
-        self.done = False
-        self.state = np.array([0.0])
-        return self.state, {}
-
-    def step(self, action):
-        a = float(np.clip(action[0], 0.0, 1.0))
-        # after applying U(a) : P_e = sin²(pi*a) chance of measuring |e>
-        p_e = np.sin(np.pi * a) ** 2
-        if self.np_random.random() < p_e:
-            m = -1
-        else:
-            m = 1
-        reward = -float(m)
-        self.state = np.array([1.0])
-        terminated = True
-        truncated = False
-        info = {}
-        return self.state, reward, terminated, truncated, info
-
-
-gym.register(
-    id="QubitEnv-v0",
-    entry_point="educational_env:QubitEnv",
+from torchrl.data import Bounded, Composite, Unbounded
+from torchrl.envs import (
+    CatTensors,
+    EnvBase,
+    Transform,
+    TransformedEnv,
+    UnsqueezeTransform,
 )
+from torchrl.envs.transforms.transforms import _apply_to_composite
+from torchrl.envs.utils import check_env_specs, step_mdp
+
+
+class QubitEnv(EnvBase):
+    def __init__(self, seed=None, device="cpu"):
+        super().__init__(device=device, batch_size=[])
+        self._make_spec()
+        if seed is None:
+            seed = torch.empty((), dtype=torch.int64).random_().item()
+        self.set_seed(seed)
+
+    def _make_spec(self):
+        self.observation_spec = Composite(
+            observation=Bounded(
+                low=torch.zeros(1), high=torch.ones(1), shape=(1,), dtype=torch.float32
+            ),
+        )
+        self.action_spec = Unbounded(
+            shape=(1,), dtype=torch.float32
+        )  # Gaussian policy is unbounded
+        self.reward_spec = Unbounded(shape=(1,), dtype=torch.float32)
+
+    def _reset(self, tensordict):
+        observation = torch.zeros(1, dtype=torch.float32, device=self.device)
+        return TensorDict(
+            {"observation": observation}, batch_size=[], device=self.device
+        )
+
+    def _step(self, tensordict):
+        a = (
+            tensordict["action"].squeeze(-1).clamp(0.0, 1.0)
+        )  # squeeze to get a scalar, clamp because we are only interested in the interval [0,1]
+        # after applying U(a) : P_e = sin²(pi*a) chance of measuring |e>
+        p_e = torch.sin(torch.pi * a) ** 2
+        u = torch.rand(p_e.shape, generator=self.rng).to(p_e.device)
+        m = 1.0 - 2.0 * (u < p_e).float()  # |e> -> m=-1, |g> -> m=+1
+        reward = (-m).unsqueeze(-1)  # R = -m, unsqueeze : shape () -> shape (1,)
+        terminated = torch.ones(1, dtype=torch.bool, device=self.device)
+        obs = torch.ones(1, dtype=torch.float32, device=self.device)  # |e>;
+        return TensorDict(
+            {
+                "observation": obs,
+                "reward": reward,
+                "terminated": terminated,
+                "done": terminated,
+            },
+            batch_size=[],
+            device=self.device,
+        )
+
+    def _set_seed(self, seed: int | None) -> None:
+        rng = torch.Generator()
+        if seed is not None:
+            rng.manual_seed(seed)
+        self.rng = rng

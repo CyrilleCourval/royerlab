@@ -26,7 +26,7 @@ from torchrl.objectives.value import GAE
 from tqdm import tqdm
 import multiprocessing
 
-import educational_env
+from educational_env import QubitEnv
 
 """
 Define hyperparameters
@@ -60,7 +60,7 @@ lmbda = 0.95
 entropy_eps = 1e-4
 
 
-base_env = GymEnv("QubitEnv-v0", device=device)
+base_env = QubitEnv(device=device)
 
 env = TransformedEnv(
     base_env,
@@ -69,11 +69,10 @@ env = TransformedEnv(
         StepCounter(),
     ),
 )
-"""print("normalization constant shape:", env.transform[0].loc.shape)
 print("observation_spec:", env.observation_spec)
 print("reward_spec:", env.reward_spec)
 print("input_spec:", env.input_spec)
-print("action_spec (as defined by input_spec):", env.action_spec)"""
+print("action_spec (as defined by input_spec):", env.action_spec)
 
 check_env_specs(env)
 rollout = env.rollout(3)
