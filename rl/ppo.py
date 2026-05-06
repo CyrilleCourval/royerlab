@@ -13,12 +13,11 @@ from torchrl.data.replay_buffers.storages import LazyTensorStorage
 from torchrl.envs import (
     Compose,
     DoubleToFloat,
-    ObservationNorm,
     StepCounter,
     TransformedEnv,
 )
 from torchrl.envs.utils import check_env_specs, ExplorationType, set_exploration_type
-from torchrl.modules import ProbabilisticActor, TanhNormal, ValueOperator
+from torchrl.modules import ProbabilisticActor, ValueOperator, TanhNormal
 from torchrl.objectives import ClipPPOLoss
 from torch.distributions import Normal
 from torchrl.objectives.value import GAE
@@ -36,7 +35,7 @@ device = (
     if torch.cuda.is_available() and not is_fork
     else torch.device("cpu")
 )
-num_cells = 256  # number of cells in each layer i.e. output dim.
+num_cells = 64  # number of cells in each layer i.e. output dim.
 lr = 1e-3
 max_grad_norm = 1.0
 
@@ -50,13 +49,13 @@ total_frames = 50 * 30
 PPO parameters
 """
 sub_batch_size = 30  # cardinality of the sub-samples gathered from the current data in the inner loop
-num_epochs = 1  # optimization steps per batch of data collected
+num_epochs = 50  # optimization steps per batch of data collected
 clip_epsilon = (
     0.2  # clip value for PPO loss: see the equation in the intro for more context.
 )
 gamma = 0.99
 lmbda = 0.95
-entropy_eps = 0
+entropy_eps = 1e-4
 
 
 base_env = QubitEnv(device=device)
@@ -79,6 +78,10 @@ print("rollout of three steps:", rollout)
 print("Shape of the rollout TensorDict:", rollout.batch_size)
 
 actor_net = nn.Sequential(
+    nn.LazyLinear(num_cells, device=device),
+    nn.Tanh(),
+    nn.LazyLinear(num_cells, device=device),
+    nn.Tanh(),
     nn.LazyLinear(2 * env.action_spec.shape[-1], device=device),
     NormalParamExtractor(),
 )
@@ -90,12 +93,19 @@ policy_module = ProbabilisticActor(
     module=policy_module,
     spec=env.action_spec,
     in_keys=["loc", "scale"],
-    distribution_class=Normal,
-    distribution_kwargs={},
+    distribution_class=TanhNormal,
+    distribution_kwargs={
+        "low": env.action_spec.space.low,
+        "high": env.action_spec.space.high,
+    },
     return_log_prob=True,
     # we'll need the log-prob for the numerator of the importance weights
 )
 value_net = nn.Sequential(
+    nn.LazyLinear(num_cells, device=device),
+    nn.Tanh(),
+    nn.LazyLinear(num_cells, device=device),
+    nn.Tanh(),
     nn.LazyLinear(1, device=device),
 )
 
@@ -118,7 +128,11 @@ replay_buffer = ReplayBuffer(
     sampler=SamplerWithoutReplacement(),
 )
 advantage_module = GAE(
-    gamma=gamma, lmbda=lmbda, value_network=value_module, average_gae=True
+    gamma=gamma,
+    lmbda=lmbda,
+    value_network=value_module,
+    average_gae=True,
+    device=device,
 )
 
 loss_module = ClipPPOLoss(
@@ -133,14 +147,17 @@ loss_module = ClipPPOLoss(
 )
 
 optim = torch.optim.Adam(loss_module.parameters(), lr)
-# scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-#    optim, total_frames // frames_per_batch, 0.0
-# )
+scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+    optim, total_frames // frames_per_batch, 0.0
+)
 logs = defaultdict(list)
 pbar = tqdm(total=total_frames)
 eval_str = ""
 
+# iterate over the collector until it reaches the total number of frames it was
+# designed to collect:
 for i, tensordict_data in enumerate(collector):
+    # learning time
     for _ in range(num_epochs):
         advantage_module(tensordict_data)
         data_view = tensordict_data.reshape(-1)
@@ -151,8 +168,9 @@ for i, tensordict_data in enumerate(collector):
             loss_value = (
                 loss_vals["loss_objective"]
                 + loss_vals["loss_critic"]
-                # + loss_vals["loss_entropy"]
+                + loss_vals["loss_entropy"]
             )
+            # Optimization
             loss_value.backward()
             torch.nn.utils.clip_grad_norm_(loss_module.parameters(), max_grad_norm)
             optim.step()
@@ -181,9 +199,10 @@ for i, tensordict_data in enumerate(collector):
             )
             del eval_rollout
     pbar.set_description(", ".join([eval_str, cum_reward_str, stepcount_str, lr_str]))
-    # scheduler.step()
+    scheduler.step()
 
 plt.figure(figsize=(10, 10))
 plt.plot(logs["reward"])
 plt.title("training rewards (average)")
 plt.savefig("results.pdf")
+plt.show()

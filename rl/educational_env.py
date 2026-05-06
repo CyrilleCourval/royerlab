@@ -1,16 +1,9 @@
 import torch
-import tqdm
-from tensordict import TensorDict, TensorDictBase
-from tensordict.nn import TensorDictModule
-from torch import nn
+from tensordict import TensorDict
 
 from torchrl.data import Bounded, Composite, Unbounded
 from torchrl.envs import (
-    CatTensors,
     EnvBase,
-    Transform,
-    TransformedEnv,
-    UnsqueezeTransform,
 )
 from torchrl.envs.transforms.transforms import _apply_to_composite
 from torchrl.envs.utils import check_env_specs, step_mdp
@@ -30,15 +23,21 @@ class QubitEnv(EnvBase):
                 low=torch.zeros(1), high=torch.ones(1), shape=(1,), dtype=torch.float32
             ),
         )
-        self.action_spec = Unbounded(
-            shape=(1,), dtype=torch.float32
-        )  # Gaussian policy is unbounded
+        self.state_spec = self.observation_spec.clone()
+        self.action_spec = Bounded(
+            low=torch.zeros(1),
+            high=torch.ones(1),
+            shape=(1,),
+            dtype=torch.float32,
+        )
         self.reward_spec = Unbounded(shape=(1,), dtype=torch.float32)
 
     def _reset(self, tensordict):
         observation = torch.zeros(1, dtype=torch.float32, device=self.device)
         return TensorDict(
-            {"observation": observation}, batch_size=[], device=self.device
+            {"observation": observation},
+            batch_size=[],
+            device=self.device,
         )
 
     def _step(self, tensordict):
@@ -51,7 +50,7 @@ class QubitEnv(EnvBase):
         m = 1.0 - 2.0 * (u < p_e).float()  # |e> -> m=-1, |g> -> m=+1
         reward = (-m).unsqueeze(-1)  # R = -m, unsqueeze : shape () -> shape (1,)
         terminated = torch.ones(1, dtype=torch.bool, device=self.device)
-        obs = torch.ones(1, dtype=torch.float32, device=self.device)  # |e>;
+        obs = (u < p_e).float().unsqueeze(-1)  # 1 if |e>, 0 if |g>
         return TensorDict(
             {
                 "observation": obs,
@@ -68,3 +67,15 @@ class QubitEnv(EnvBase):
         if seed is not None:
             rng.manual_seed(seed)
         self.rng = rng
+
+
+"""env = QubitEnv()
+check_env_specs(env)
+print("observation_spec:", env.observation_spec)
+print("state_spec:", env.state_spec)
+print("reward_spec:", env.reward_spec)
+td = env.reset()
+print("reset tensordict", td)
+
+td = env.rand_step(td)
+print("random step tensordict", td)"""
