@@ -24,9 +24,7 @@ class QubitEnv(EnvBase):
             ),
         )
         self.state_spec = self.observation_spec.clone()
-        self.action_spec = Bounded(
-            low=torch.zeros(1),
-            high=torch.ones(1),
+        self.action_spec = Unbounded(
             shape=(1,),
             dtype=torch.float32,
         )

@@ -17,9 +17,12 @@ from torchrl.envs import (
     TransformedEnv,
 )
 from torchrl.envs.utils import check_env_specs, ExplorationType, set_exploration_type
-from torchrl.modules import ProbabilisticActor, ValueOperator, TanhNormal
+from torchrl.modules import (
+    ProbabilisticActor,
+    ValueOperator,
+    IndependentNormal,
+)
 from torchrl.objectives import ClipPPOLoss
-from torch.distributions import Normal
 from torchrl.objectives.value import GAE
 from tqdm import tqdm
 import multiprocessing
@@ -49,13 +52,13 @@ total_frames = 50 * 30
 PPO parameters
 """
 sub_batch_size = 30  # cardinality of the sub-samples gathered from the current data in the inner loop
-num_epochs = 50  # optimization steps per batch of data collected
+num_epochs = 10  # optimization steps per batch of data collected
 clip_epsilon = (
     0.2  # clip value for PPO loss: see the equation in the intro for more context.
 )
 gamma = 0.99
 lmbda = 0.95
-entropy_eps = 1e-4
+entropy_eps = 0
 
 
 base_env = QubitEnv(device=device)
@@ -67,22 +70,13 @@ env = TransformedEnv(
         StepCounter(),
     ),
 )
-"""print("observation_spec:", env.observation_spec)
-print("reward_spec:", env.reward_spec)
-print("input_spec:", env.input_spec)
-print("action_spec (as defined by input_spec):", env.action_spec)"""
-
-check_env_specs(env)
-rollout = env.rollout(3)
-print("rollout of three steps:", rollout)
-print("Shape of the rollout TensorDict:", rollout.batch_size)
 
 actor_net = nn.Sequential(
-    nn.LazyLinear(num_cells, device=device),
-    nn.Tanh(),
-    nn.LazyLinear(num_cells, device=device),
-    nn.Tanh(),
-    nn.LazyLinear(2 * env.action_spec.shape[-1], device=device),
+    nn.Linear(env.observation_spec["observation"].shape[-1], num_cells, device=device),
+    nn.ReLU(),
+    nn.Linear(num_cells, num_cells, device=device),
+    nn.ReLU(),
+    nn.Linear(num_cells, 2 * env.action_spec.shape[-1], device=device),
     NormalParamExtractor(),
 )
 
@@ -93,20 +87,17 @@ policy_module = ProbabilisticActor(
     module=policy_module,
     spec=env.action_spec,
     in_keys=["loc", "scale"],
-    distribution_class=TanhNormal,
-    distribution_kwargs={
-        "low": env.action_spec.space.low,
-        "high": env.action_spec.space.high,
-    },
+    distribution_class=IndependentNormal,
     return_log_prob=True,
+    safe=False,
     # we'll need the log-prob for the numerator of the importance weights
 )
 value_net = nn.Sequential(
-    nn.LazyLinear(num_cells, device=device),
-    nn.Tanh(),
-    nn.LazyLinear(num_cells, device=device),
-    nn.Tanh(),
-    nn.LazyLinear(1, device=device),
+    nn.Linear(env.observation_spec["observation"].shape[-1], num_cells, device=device),
+    nn.ReLU(),
+    nn.Linear(num_cells, num_cells, device=device),
+    nn.ReLU(),
+    nn.Linear(num_cells, 1, device=device),
 )
 
 value_module = ValueOperator(
@@ -147,34 +138,33 @@ loss_module = ClipPPOLoss(
 )
 
 optim = torch.optim.Adam(loss_module.parameters(), lr)
-scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+"""scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
     optim, total_frames // frames_per_batch, 0.0
-)
+)"""
 logs = defaultdict(list)
 pbar = tqdm(total=total_frames)
 eval_str = ""
 
+actions_per_epoch = []
+policy_params_per_epoch = []
 # iterate over the collector until it reaches the total number of frames it was
 # designed to collect:
 for i, tensordict_data in enumerate(collector):
-    # learning time
-    for _ in range(num_epochs):
-        advantage_module(tensordict_data)
-        data_view = tensordict_data.reshape(-1)
-        replay_buffer.extend(data_view.cpu())
-        for _ in range(frames_per_batch // sub_batch_size):
-            subdata = replay_buffer.sample(sub_batch_size)
-            loss_vals = loss_module(subdata.to(device))
-            loss_value = (
-                loss_vals["loss_objective"]
-                + loss_vals["loss_critic"]
-                + loss_vals["loss_entropy"]
-            )
-            # Optimization
-            loss_value.backward()
-            torch.nn.utils.clip_grad_norm_(loss_module.parameters(), max_grad_norm)
-            optim.step()
-            optim.zero_grad()
+    actions_per_epoch.append(tensordict_data["action"].squeeze(-1).cpu())
+    td = policy_module(env.reset())
+    policy_params_per_epoch.append((td["loc"].item(), td["scale"].item()))
+    advantage_module(tensordict_data)
+    data_view = tensordict_data.reshape(-1)
+    replay_buffer.extend(data_view.cpu())
+    for _ in range(frames_per_batch // sub_batch_size):
+        subdata = replay_buffer.sample(sub_batch_size)
+        loss_vals = loss_module(subdata.to(device))
+        loss_value = loss_vals["loss_objective"] + loss_vals["loss_critic"]
+        # Optimization
+        loss_value.backward()
+        torch.nn.utils.clip_grad_norm_(loss_module.parameters(), max_grad_norm)
+        optim.step()
+        optim.zero_grad()
     logs["reward"].append(tensordict_data["next", "reward"].mean().item())
     pbar.update(tensordict_data.numel())
     cum_reward_str = (
@@ -199,10 +189,25 @@ for i, tensordict_data in enumerate(collector):
             )
             del eval_rollout
     pbar.set_description(", ".join([eval_str, cum_reward_str, stepcount_str, lr_str]))
-    scheduler.step()
+    # scheduler.step()
 
 plt.figure(figsize=(10, 10))
 plt.plot(logs["reward"])
 plt.title("training rewards (average)")
-plt.savefig("results.pdf")
+# plt.savefig("results.pdf")
+plt.show()
+
+a = torch.linspace(-3, 3, 200)
+for epoch in [0, 19, 29, 39, 49]:
+    loc, scale = policy_params_per_epoch[epoch]
+    dist = IndependentNormal(torch.tensor([loc]), torch.tensor([scale]))
+    curve = dist.log_prob(a.unsqueeze(-1)).exp()  # probability density value
+    plt.plot(a, curve.detach(), label=f"epoch {epoch+1}")
+    acts = actions_per_epoch[epoch]
+    # dist.log_prob(acts).exp() = height of the dots
+    plt.scatter(acts, dist.log_prob(acts.unsqueeze(-1)).exp().detach(), s=15)
+plt.axvline(x=0.5, color="black", linestyle="--")
+plt.xlim(-1, 1)
+plt.legend()
+plt.savefig("prob_density_vs_action.pdf")
 plt.show()
