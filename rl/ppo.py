@@ -38,23 +38,23 @@ device = (
     if torch.cuda.is_available() and not is_fork
     else torch.device("cpu")
 )
-num_cells = 64  # number of cells in each layer i.e. output dim.
-lr = 1e-3
+num_cells = 10  # number of cells in each layer i.e. output dim.
+lr = 3e-2
 max_grad_norm = 1.0
 
 """
 Data collection parameters
 """
 frames_per_batch = 30
-total_frames = 50 * 30
+num_epochs = 50  # optimization steps per batch of data collected
+total_frames = num_epochs * frames_per_batch
 
 """
 PPO parameters
 """
-sub_batch_size = 30  # cardinality of the sub-samples gathered from the current data in the inner loop
-num_epochs = 10  # optimization steps per batch of data collected
+sub_batch_size = frames_per_batch  # cardinality of the sub-samples gathered from the current data in the inner loop
 clip_epsilon = (
-    0.2  # clip value for PPO loss: see the equation in the intro for more context.
+    0.1  # clip value for PPO loss: see the equation in the intro for more context.
 )
 gamma = 0.99
 lmbda = 0.95
@@ -73,8 +73,6 @@ env = TransformedEnv(
 
 actor_net = nn.Sequential(
     nn.Linear(env.observation_spec["observation"].shape[-1], num_cells, device=device),
-    nn.ReLU(),
-    nn.Linear(num_cells, num_cells, device=device),
     nn.ReLU(),
     nn.Linear(num_cells, 2 * env.action_spec.shape[-1], device=device),
     NormalParamExtractor(),
@@ -95,8 +93,6 @@ policy_module = ProbabilisticActor(
 value_net = nn.Sequential(
     nn.Linear(env.observation_spec["observation"].shape[-1], num_cells, device=device),
     nn.ReLU(),
-    nn.Linear(num_cells, num_cells, device=device),
-    nn.ReLU(),
     nn.Linear(num_cells, 1, device=device),
 )
 
@@ -104,8 +100,7 @@ value_module = ValueOperator(
     module=value_net,
     in_keys=["observation"],
 )
-print("Running policy:", policy_module(env.reset()))
-print("Running value:", value_module(env.reset()))
+
 collector = SyncDataCollector(
     env,
     policy_module,
@@ -133,9 +128,10 @@ loss_module = ClipPPOLoss(
     entropy_bonus=bool(entropy_eps),
     entropy_coeff=entropy_eps,
     # these keys match by default but we set this for completeness
-    critic_coeff=1.0,
+    critic_coeff=0.07,
     loss_critic_type="smooth_l1",
 )
+
 
 optim = torch.optim.Adam(loss_module.parameters(), lr)
 """scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
@@ -147,6 +143,8 @@ eval_str = ""
 
 actions_per_epoch = []
 policy_params_per_epoch = []
+advantage_per_epoch = []
+advantage_std_per_epoch = []
 # iterate over the collector until it reaches the total number of frames it was
 # designed to collect:
 for i, tensordict_data in enumerate(collector):
@@ -154,6 +152,8 @@ for i, tensordict_data in enumerate(collector):
     td = policy_module(env.reset())
     policy_params_per_epoch.append((td["loc"].item(), td["scale"].item()))
     advantage_module(tensordict_data)
+    advantage_per_epoch.append(abs(tensordict_data["advantage"]).mean().item())
+    advantage_std_per_epoch.append(tensordict_data["advantage"].std().item())
     data_view = tensordict_data.reshape(-1)
     replay_buffer.extend(data_view.cpu())
     for _ in range(frames_per_batch // sub_batch_size):
@@ -190,6 +190,9 @@ for i, tensordict_data in enumerate(collector):
             del eval_rollout
     pbar.set_description(", ".join([eval_str, cum_reward_str, stepcount_str, lr_str]))
     # scheduler.step()
+
+print("advantage_per_epoch : ", advantage_per_epoch)
+print("advantage_std_per_epoch : ", advantage_std_per_epoch)
 
 plt.figure(figsize=(10, 10))
 plt.plot(logs["reward"])
