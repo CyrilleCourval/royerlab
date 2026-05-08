@@ -65,15 +65,3 @@ class QubitEnv(EnvBase):
         if seed is not None:
             rng.manual_seed(seed)
         self.rng = rng
-
-
-"""env = QubitEnv()
-check_env_specs(env)
-print("observation_spec:", env.observation_spec)
-print("state_spec:", env.state_spec)
-print("reward_spec:", env.reward_spec)
-td = env.reset()
-print("reset tensordict", td)
-
-td = env.rand_step(td)
-print("random step tensordict", td)"""

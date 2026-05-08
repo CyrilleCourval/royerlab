@@ -223,5 +223,5 @@ for epoch in [0, 19, 29, 39, 49]:
 plt.axvline(x=0.5, color="black", linestyle="--")
 plt.xlim(-1, 1)
 plt.legend()
-plt.savefig("prob_density_vs_action.pdf")
+# plt.savefig("prob_density_vs_action.pdf")
 plt.show()
