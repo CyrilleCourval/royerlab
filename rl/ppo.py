@@ -148,23 +148,35 @@ advantage_std_per_epoch = []
 # iterate over the collector until it reaches the total number of frames it was
 # designed to collect:
 for i, tensordict_data in enumerate(collector):
-    actions_per_epoch.append(tensordict_data["action"].squeeze(-1).cpu())
-    td = policy_module(env.reset())
-    policy_params_per_epoch.append((td["loc"].item(), td["scale"].item()))
+    # batch_process: compute advantages, save stats
     advantage_module(tensordict_data)
     advantage_per_epoch.append(abs(tensordict_data["advantage"]).mean().item())
     advantage_std_per_epoch.append(tensordict_data["advantage"].std().item())
+
+    # pre_steps_log: save actions and policy params for plotting
+    actions_per_epoch.append(tensordict_data["action"].squeeze(-1).cpu())
+    td = policy_module(env.reset())
+    policy_params_per_epoch.append((td["loc"].item(), td["scale"].item()))
+
+    # pre_optim_steps: fill replay buffer
     data_view = tensordict_data.reshape(-1)
     replay_buffer.extend(data_view.cpu())
+
+    # optim loop
     for _ in range(frames_per_batch // sub_batch_size):
+        # process_optim_batch
         subdata = replay_buffer.sample(sub_batch_size)
+        # loss
         loss_vals = loss_module(subdata.to(device))
         loss_value = loss_vals["loss_objective"] + loss_vals["loss_critic"]
-        # Optimization
+        # post_loss: backward + grad clip
         loss_value.backward()
         torch.nn.utils.clip_grad_norm_(loss_module.parameters(), max_grad_norm)
+        # post_optim
         optim.step()
         optim.zero_grad()
+
+    # post_steps_log
     logs["reward"].append(tensordict_data["next", "reward"].mean().item())
     pbar.update(tensordict_data.numel())
     cum_reward_str = (
@@ -189,7 +201,6 @@ for i, tensordict_data in enumerate(collector):
             )
             del eval_rollout
     pbar.set_description(", ".join([eval_str, cum_reward_str, stepcount_str, lr_str]))
-    # scheduler.step()
 
 print("advantage_per_epoch : ", advantage_per_epoch)
 print("advantage_std_per_epoch : ", advantage_std_per_epoch)
