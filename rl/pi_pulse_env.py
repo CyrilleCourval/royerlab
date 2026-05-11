@@ -1,6 +1,7 @@
 from typing import Optional
 
 import torch
+import numpy as np
 from tensordict import TensorDict, TensorDictBase
 
 from torchrl.data import Bounded, Composite, Unbounded
@@ -38,6 +39,12 @@ class PiPulseEnv(EnvBase):
         ]
         self.psi_reset[0] = 1.0 + 0.0j  # |0>
 
+        x = (self.a + self.a.conj().T) / 2**0.5
+        p = 1j * (self.a.conj().T - self.a) / 2**0.5
+        self.lambda_x, self.Ux = torch.linalg.eigh(x)
+        self.lambda_p, self.Up = torch.linalg.eigh(p)
+        self.U_dagxUp = self.Ux.conj().T @ self.Up
+
     def _make_spec(self):
         self.observation_spec = Composite(
             observation=Unbounded(shape=(self.T,), dtype=torch.float32),
@@ -61,15 +68,20 @@ class PiPulseEnv(EnvBase):
         )
 
     def _step(self, tensordict):
-        a_dag = self.a.conj().T
         action = tensordict["action"]  # shape (Phi+2,)
         phi = action[..., : self.Phi]
         alpha_re = action[..., self.Phi : self.Phi + 1]
         alpha_im = action[..., self.Phi + 1 : self.Phi + 2]
-        alpha = torch.complex(alpha_re, alpha_im).squeeze()  # scalar
 
         # ctrl circuit
-        D = torch.linalg.matrix_exp(alpha * a_dag - alpha.conj() * self.a)
+        D = (
+            self.Ux
+            * torch.exp(1j * 2**0.5 * alpha_im * self.lambda_x)
+            @ self.U_dagxUp
+            * torch.exp(-1j * 2**0.5 * alpha_re * self.lambda_p)
+            @ self.Up.conj().T
+            * torch.exp(-1j * alpha_im * alpha_re)
+        )
         snap = torch.ones(self.N, dtype=torch.complex64, device=self.device)
         snap[: self.Phi] = torch.exp(1j * phi)
         self.psi = D.conj().T @ (snap[:, None] * (D @ self.psi))
