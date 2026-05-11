@@ -15,108 +15,93 @@ from torchrl.envs import (
     Transform,
     TransformedEnv,
     UnsqueezeTransform,
+    StepCounter,
 )
 from torchrl.envs.transforms.transforms import _apply_to_composite
 from torchrl.envs.utils import check_env_specs, step_mdp
 
 
+# BatchSizeTransform
 class PiPulseEnv(EnvBase):
-    def __init__(self, td_params=None, seed=None, device="cpu"):
-        if td_params is None:
-            td_params = self.gen_params()
+    def __init__(self, seed=None, device="cpu"):
+        self.gen_params(4)
         super().__init__(device=device, batch_size=[])
-        self._make_spec(td_params)
-        self._td_params = td_params
+        self._make_spec()
         if seed is None:
             seed = torch.empty((), dtype=torch.int64).random_().item()
         self.set_seed(seed)
 
-    def gen_params(n_target=3, batch_size=None) -> TensorDictBase:
-        if batch_size is None:
-            batch_size = []
+    def gen_params(self, n_target) -> TensorDictBase:
+        N = 20
+        self.Phi = 15
+        self.n_target = n_target
+        self.T = 5
+        self.a = torch.zeros((N, N), dtype=torch.complex64)
+        self.psi_reset = torch.zeros(self.N, dtype=torch.complex64, device=self.device)[
+            :, None
+        ]
+        self.psi_reset[0] = 1.0 + 0.0j  # |0>
 
-    def _make_spec(self, td_params):
-        T = int(td_params["params", "T"].item())
+    def _make_spec(self):
         self.observation_spec = Composite(
-            observation=Unbounded(shape=(T,), dtype=torch.float32),
+            observation=Unbounded(shape=(self.T,), dtype=torch.float32),
         )
-        Phi = int(td_params["params", "Phi"].item())
         self.action_spec = Composite(
-            phi=Unbounded(shape=(Phi,), dtype=torch.float32),
+            phi=Unbounded(shape=(self.Phi,), dtype=torch.float32),
+            alpha_re=Unbounded(shape=(1,), dtype=torch.float32),
+            alpha_im=Unbounded(shape=(1,), dtype=torch.float32),
         )
-        self.state_spec = self.observation_spec.clone()
         self.reward_spec = Unbounded(shape=(1,), dtype=torch.float32)
 
     def _reset(self, tensordict):
-        if tensordict is not None and "params" in tensordict.keys():
-            params = tensordict["params"]
-        else:
-            params = self._td_params.clone()
+        self.psi = self.psi_reset
 
-        N = int(params["N"].item())
-        T = int(params["T"].item())
-
-        psi = torch.zeros(N, dtype=torch.complex64, device=self.device)
-        psi[0] = 1.0 + 0.0j  # |0>
-
-        params = params.clone()
-        params["step"] = torch.tensor(0, dtype=torch.int32, device=self.device)
-        obs = torch.zeros(T, dtype=torch.float32, device=self.device)
-        obs[0] = 1.0
+        obs = torch.ones(1, dtype=torch.float32, device=self.device)
 
         return TensorDict(
-            {
-                "observation": obs,
-                "psi": psi,
-                "params": params,
-            },
-            batch_size=self.batch_size,
+            observation=obs,
+            batch_size=(
+                tensordict.batch_size if tensordict is not None else self.batch_size
+            ),
             device=self.device,
         )
 
     def _step(self, tensordict):
-        a = tensordict["params", "a"]
-        a_dag = tensordict["params", "a_dag"]
-        psi = tensordict["psi"]  # current state
-        phi = tensordict["action", "phi"]  # shape (N,)
+        a_dag = self.a.conj().T
+        self.psi = tensordict["psi"]  # current state
+        phi = tensordict["action", "Phi"]  # shape (T,)
         alpha_re = tensordict["action", "alpha_re"]
         alpha_im = tensordict["action", "alpha_im"]
-        alpha = torch.complex(alpha_re, alpha_im)
-        T = tensordict["params", "T"]
-        n_target = tensordict["params", "n_target"]
+        alpha = torch.complex(alpha_re, alpha_im)[:, None, None]
 
         # ctrl circuit
-        D = torch.linalg.matrix_exp(alpha * a_dag - alpha.conj() * a)
-        psi = D @ psi
-        psi = torch.exp(1j * phi) * psi
-        psi = D.conj().T @ psi
-        psi = psi / torch.linalg.norm(psi)
+        D = torch.linalg.matrix_exp(
+            alpha * a_dag - alpha.conj() * self.a
+        )  # a diagonaliser
+        self.psi = D.conj().T @ (torch.exp(1j * phi) * (D @ self.psi))
+        # psi = psi / torch.linalg.norm(psi)
 
-        step = tensordict["params", "step"] + 1
-        done = step == tensordict["params", "T"]
+        # StepCounter
+        done = torch.zeros_like(F, dtype=bool)
 
-        T_int = int(tensordict["params", "T"].item())
-        obs = torch.zeros(T_int, dtype=torch.float32, device=self.device)
-        if not done:
-            obs[int(step.item())] = 1.0
+        obs = torch.zeros(self.T, dtype=torch.float32, device=self.device)
 
         # reward circuit
-        F = torch.abs(psi[n_target]) ** 2
+        F = torch.abs(self.psi[self.n_target]) ** 2
         u = torch.rand(F.shape, generator=self.rng).to(F.device)
-        m2 = 1.0 - 2.0 * (u < F).float()  # u < F -> m2 = -1, sinon m2 = +1
-        reward = (-m2).unsqueeze(-1)
-
-        params = tensordict["params"].clone()
-        params["step"] = step
+        m2 = torch.ones_like(F)
+        m2[u < F] *= -1
+        reward = -m2.unsqueeze(-1)
         out = TensorDict(
             {
                 "observation": obs,
-                "psi": psi,
-                "params": params,
                 "reward": reward,
                 "done": done,
-                "terminated": done,
             },
             tensordict.shape,
         )
         return out
+
+    def _set_seed(self, seed: Optional[int]) -> None:
+        rng = torch.manual_seed(seed)
+        self.rng = rng
