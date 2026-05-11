@@ -45,8 +45,8 @@ max_grad_norm = 1.0
 """
 Data collection parameters
 """
-frames_per_batch = 30
-num_epochs = 50  # optimization steps per batch of data collected
+frames_per_batch = 200
+num_epochs = 1000  # optimization steps per batch of data collected
 total_frames = num_epochs * frames_per_batch
 
 """
@@ -67,14 +67,18 @@ env = TransformedEnv(
     base_env,
     Compose(
         DoubleToFloat(),
-        StepCounter(),
+        StepCounter(max_steps=5),  # T = 5
     ),
 )
 print(env.action_spec)
 actor_net = nn.Sequential(
     nn.Linear(env.observation_spec["observation"].shape[-1], num_cells, device=device),
     nn.ReLU(),
-    nn.Linear(num_cells, 2 * env.action_spec.shape[-1], device=device),
+    nn.Linear(
+        num_cells,
+        2 * env.action_spec.shape[-1],
+        device=device,
+    ),
     NormalParamExtractor(),
 )
 
@@ -154,9 +158,9 @@ for i, tensordict_data in enumerate(collector):
     advantage_std_per_epoch.append(tensordict_data["advantage"].std().item())
 
     # pre_steps_log: save actions and policy params for plotting
-    actions_per_epoch.append(tensordict_data["action"].squeeze(-1).cpu())
+    actions_per_epoch.append(tensordict_data["action"].cpu())
     td = policy_module(env.reset())
-    policy_params_per_epoch.append((td["loc"].item(), td["scale"].item()))
+    policy_params_per_epoch.append((td["loc"].mean().item(), td["scale"].mean().item()))
 
     # pre_optim_steps: fill replay buffer
     data_view = tensordict_data.reshape(-1)
@@ -209,19 +213,4 @@ plt.figure(figsize=(10, 10))
 plt.plot(logs["reward"])
 plt.title("training rewards (average)")
 # plt.savefig("results.pdf")
-plt.show()
-
-a = torch.linspace(-3, 3, 200)
-for epoch in [0, 19, 29, 39, 49]:
-    loc, scale = policy_params_per_epoch[epoch]
-    dist = IndependentNormal(torch.tensor([loc]), torch.tensor([scale]))
-    curve = dist.log_prob(a.unsqueeze(-1)).exp()  # probability density value
-    plt.plot(a, curve.detach(), label=f"epoch {epoch+1}")
-    acts = actions_per_epoch[epoch]
-    # dist.log_prob(acts).exp() = height of the dots
-    plt.scatter(acts, dist.log_prob(acts.unsqueeze(-1)).exp().detach(), s=15)
-plt.axvline(x=0.5, color="black", linestyle="--")
-plt.xlim(-1, 1)
-plt.legend()
-# plt.savefig("prob_density_vs_action.pdf")
 plt.show()
