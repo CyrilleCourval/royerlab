@@ -1,22 +1,22 @@
 from typing import Optional
 
 import torch
-import numpy as np
 from tensordict import TensorDict, TensorDictBase
 
-from torchrl.data import Bounded, Composite, Unbounded
+from torchrl.data import Composite, Unbounded
 from torchrl.envs import (
     EnvBase,
 )
 from torchrl.envs.transforms.transforms import _apply_to_composite
 from torchrl.envs.utils import check_env_specs, step_mdp
+import multiprocessing
 
 
 # BatchSizeTransform
 class PiPulseEnv(EnvBase):
-    def __init__(self, seed=None, device="cpu"):
+    def __init__(self, seed=None, device="cpu", n_target=1):
         super().__init__(device=device, batch_size=[])
-        self.gen_params(4)
+        self.gen_params(n_target)
         self._make_spec()
         if seed is None:
             seed = torch.empty((), dtype=torch.int64).random_().item()
@@ -57,7 +57,7 @@ class PiPulseEnv(EnvBase):
         self.psi = self.psi_reset.expand(*batch, self.N, 1).clone()
 
         obs = torch.zeros(*batch, self.T, dtype=torch.float32, device=self.device)
-        obs[..., 0] = 1.0
+        # obs[..., 0] = 1.0
 
         return TensorDict(
             observation=obs,
@@ -113,5 +113,11 @@ class PiPulseEnv(EnvBase):
         self.rng = rng
 
 
-env = PiPulseEnv()
+is_fork = multiprocessing.get_start_method() == "fork"
+device = (
+    torch.device(0)
+    if torch.cuda.is_available() and not is_fork
+    else torch.device("cpu")
+)
+env = PiPulseEnv(device=device)
 check_env_specs(env)

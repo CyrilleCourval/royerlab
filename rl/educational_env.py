@@ -65,3 +65,4 @@ class QubitEnv(EnvBase):
         if seed is not None:
             rng.manual_seed(seed)
         self.rng = rng
+        
