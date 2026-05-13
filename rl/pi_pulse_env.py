@@ -98,6 +98,7 @@ class PiPulseEnv(EnvBase):
         )
 
         obs = torch.zeros(self.T, dtype=torch.float32, device=self.device)
+        # obs[0] = F
         out = TensorDict(
             {
                 "observation": obs,

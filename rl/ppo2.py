@@ -29,6 +29,7 @@ from torchrl.objectives import ClipPPOLoss
 from torchrl.objectives.value import GAE
 import multiprocessing
 import time
+import numpy as np
 
 from pi_pulse_env import env as base_env
 
@@ -41,28 +42,30 @@ device = (
     if torch.cuda.is_available() and not is_fork
     else torch.device("cpu")
 )
-num_cells = 64  # number of cells in each layer i.e. output dim.
-lr = 1e-4
+num_cells = 32  # number of cells in each layer i.e. output dim.
+lr = 1e-2
 max_grad_norm = 1.0
 
 """
 Data collection parameters
 """
-writer = SummaryWriter(f"logs/test{time.strftime('%Y-%m-%d_%Hh%M', time.localtime())}")
-frames_per_batch = 500
-num_epochs = 500  # optimization steps per batch of data collected
+writer = SummaryWriter(
+    f"logs/n{base_env.n_target}_{time.strftime('%Y-%m-%d_%Hh%M', time.localtime())}"
+)
+frames_per_batch = 1000
+num_epochs = 50  # optimization steps per batch of data collected
 total_frames = num_epochs * frames_per_batch
 
 """
 PPO parameters
 """
-sub_batch_size = 100  # cardinality of the sub-samples gathered from the current data in the inner loop
+sub_batch_size = 500  # cardinality of the sub-samples gathered from the current data in the inner loop
 clip_epsilon = (
-    0.2  # clip value for PPO loss: see the equation in the intro for more context.
+    0.1  # clip value for PPO loss: see the equation in the intro for more context.
 )
 gamma = 0.99
 lmbda = 0.95
-entropy_eps = 0
+entropy_eps = 0.0
 
 env = TransformedEnv(
     base_env,
@@ -99,11 +102,13 @@ policy_module = ProbabilisticActor(
     in_keys=["loc", "scale"],
     distribution_class=IndependentNormal,
     return_log_prob=True,
-    safe=False,
+    safe=True,
     # we'll need the log-prob for the numerator of the importance weights
 )
 value_net = nn.Sequential(
     nn.Linear(env.observation_spec["observation"].shape[-1], num_cells, device=device),
+    nn.ReLU(),
+    nn.Linear(num_cells, num_cells, device=device),
     nn.ReLU(),
     nn.Linear(num_cells, 1, device=device),
 )
@@ -140,15 +145,15 @@ loss_module = ClipPPOLoss(
     entropy_bonus=bool(entropy_eps),
     entropy_coeff=entropy_eps,
     # these keys match by default but we set this for completeness
-    critic_coeff=0.08,
+    critic_coeff=2.0,
     loss_critic_type="smooth_l1",
 )
 
 
 optim = torch.optim.Adam(loss_module.parameters(), lr)
-"""scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
     optim, total_frames // frames_per_batch, 0.0
-)"""
+)
 logs = defaultdict(list)
 eval_str = ""
 
@@ -157,11 +162,17 @@ policy_params_per_epoch = []
 advantage_per_epoch = []
 advantage_std_per_epoch = []
 fidelity = []
+A_t = []
 # iterate over the collector until it reaches the total number of frames it was
 # designed to collect:
 for i, tensordict_data in enumerate(collector):
     # batch_process: compute advantages, save stats
     advantage_module(tensordict_data)
+    print("advantage shape:", tensordict_data["advantage"].shape)
+    A_t_epoch = (
+        tensordict_data["advantage"].mean(dim=0).cpu().numpy()
+    )  # shape [T] je pense
+    A_t.append(A_t_epoch)
     advantage_per_epoch.append(abs(tensordict_data["advantage"]).mean().item())
     advantage_std_per_epoch.append(tensordict_data["advantage"].std().item())
 
@@ -228,7 +239,7 @@ for i, tensordict_data in enumerate(collector):
                 f"eval step-count: {logs['eval step_count'][-1]}"
             )
             del eval_rollout
-
+    scheduler.step()
 # print("advantage_per_epoch : ", advantage_per_epoch)
 # print("advantage_std_per_epoch : ", advantage_std_per_epoch)
 
@@ -240,3 +251,13 @@ plt.plot(logs["reward"])
 plt.title("training rewards (average)")
 # plt.savefig("results.pdf")
 plt.show()
+
+A_t_array = np.array(A_t)  # [num_epochs,T]
+N = 10
+A_t_mean = A_t_array[-N:].mean(axis=0)
+print("A_t_array shape:", A_t_array.shape)
+print("A_t_mean shape:", A_t_mean.shape)
+print("A_t_mean:", A_t_mean)
+plt.plot(range(len(A_t_mean)), A_t_mean)
+plt.show()
+plt.savefig("A_t_vs_step.pdf")
