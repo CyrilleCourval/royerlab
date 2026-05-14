@@ -56,56 +56,59 @@ class PiPulseEnv(EnvBase):
         batch = tensordict.batch_size if tensordict is not None else self.batch_size
         self.psi = self.psi_reset.expand(*batch, self.N, 1).clone()
 
-        obs = torch.zeros(*batch, self.T, dtype=torch.float32, device=self.device)
-        # obs[..., 0] = 1.0
+        self.t = torch.zeros(batch, dtype=torch.long, device=self.device)
+        obs = torch.nn.functional.one_hot(
+            self.t, num_classes=self.T
+        ).float()  # [batch, T]
 
         return TensorDict(
             observation=obs,
-            batch_size=(
-                tensordict.batch_size if tensordict is not None else self.batch_size
-            ),
+            batch_size=batch,
             device=self.device,
         )
 
     def _step(self, tensordict):
-        action = tensordict["action"]  # shape (Phi+2,)
+        batch = tensordict.batch_size
+        action = tensordict["action"]  # shape [batch, Phi+2]
         phi = action[..., : self.Phi]
-        alpha_re = action[..., self.Phi : self.Phi + 1]
-        alpha_im = action[..., self.Phi + 1 : self.Phi + 2]
+        alpha_re = action[..., self.Phi]
+        alpha_im = action[..., self.Phi + 1]
 
         # ctrl circuit
         D = (
-            self.Ux
-            * torch.exp(1j * 2**0.5 * alpha_im * self.lambda_x)
-            @ self.U_dagxUp
-            * torch.exp(-1j * 2**0.5 * alpha_re * self.lambda_p)
+            (self.Ux * torch.exp(1j * 2**0.5 * alpha_im * self.lambda_x))
+            @ (self.U_dagxUp * torch.exp(-1j * 2**0.5 * alpha_re * self.lambda_p))
             @ self.Up.conj().T
-            * torch.exp(-1j * alpha_im * alpha_re)
         )
         snap = torch.ones(self.N, dtype=torch.complex64, device=self.device)
         snap[: self.Phi] = torch.exp(1j * phi)
         self.psi = D.conj().T @ (snap[:, None] * (D @ self.psi))
 
         # reward circuit
-        F = torch.abs(self.psi[self.n_target, 0]) ** 2
-        u = torch.rand(1, generator=self.rng).to(self.device)
-        m2 = torch.ones(1, device=self.device)
-        m2[u < F] = -1.0
-        reward = -m2
+        F = torch.abs(self.psi[..., self.n_target, 0]) ** 2  # shape [batch]
+        u = torch.rand(*batch, 1, generator=self.rng).to(self.device)  # shape [batch,1]
+        # if (tensordict["step_count"] != 5).all():
+        # m2 = torch.zeros_like(F, device=self.device)
+        # else:
 
-        done = torch.zeros(
-            (*tensordict.batch_size, 1), dtype=torch.bool, device=self.device
-        )
+        m2 = 2 * (u < F[..., None]) - 1.0  # shape [batch,1]
+        # m2[u < F] = -1.0
+        reward = m2
 
-        obs = torch.zeros(self.T, dtype=torch.float32, device=self.device)
-        # obs[0] = F
+        done = torch.zeros((*batch, 1), dtype=torch.bool, device=self.device)
+
+        # one hot
+        self.t[done.squeeze(-1)] = 0
+        self.t += 1
+        obs = torch.nn.functional.one_hot(self.t, num_classes=self.T).float()
         out = TensorDict(
             {
                 "observation": obs,
                 "reward": reward,
                 "done": done,
             },
-            tensordict.shape,
+            batch_size=batch,
+            device=self.device,
         )
         return out
 
@@ -120,5 +123,5 @@ device = (
     if torch.cuda.is_available() and not is_fork
     else torch.device("cpu")
 )
-env = PiPulseEnv(device=device)
+env = PiPulseEnv(device=device, n_target=3)
 check_env_specs(env)

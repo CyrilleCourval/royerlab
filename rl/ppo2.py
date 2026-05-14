@@ -16,6 +16,8 @@ from torchrl.envs import (
     StepCounter,
     TransformedEnv,
     InitTracker,
+    TensorDictPrimer,
+    BatchSizeTransform,
 )
 from torch.utils.tensorboard import SummaryWriter
 from torchrl.envs.utils import check_env_specs, ExplorationType, set_exploration_type
@@ -53,7 +55,7 @@ writer = SummaryWriter(
     f"logs/n{base_env.n_target}_{time.strftime('%Y-%m-%d_%Hh%M', time.localtime())}"
 )
 frames_per_batch = 1000
-num_epochs = 50  # optimization steps per batch of data collected
+num_epochs = 500  # optimization steps per batch of data collected
 total_frames = num_epochs * frames_per_batch
 
 """
@@ -67,12 +69,14 @@ gamma = 0.99
 lmbda = 0.95
 entropy_eps = 0.0
 
+batch = base_env.batch_size
 env = TransformedEnv(
     base_env,
     Compose(
         DoubleToFloat(),
-        StepCounter(max_steps=5),  # T = 5
+        # StepCounter(max_steps=5),  # T = 5
         InitTracker(),
+        BatchSizeTransform(batch_size=batch),
     ),
 )
 lstm_module = LSTMModule(
@@ -123,7 +127,8 @@ collector = SyncDataCollector(
     policy_module,
     frames_per_batch=frames_per_batch,
     total_frames=total_frames,
-    split_trajs=False,
+    split_trajs=True,
+    reset_at_each_iter=False,
     device=device,
 )
 replay_buffer = ReplayBuffer(
@@ -134,7 +139,7 @@ advantage_module = GAE(
     gamma=gamma,
     lmbda=lmbda,
     value_network=value_module,
-    average_gae=True,
+    average_gae=False,
     device=device,
 )
 
@@ -142,11 +147,12 @@ loss_module = ClipPPOLoss(
     actor_network=policy_module,
     critic_network=value_module,
     clip_epsilon=clip_epsilon,
-    entropy_bonus=bool(entropy_eps),
+    entropy_bonus=True,
     entropy_coeff=entropy_eps,
     # these keys match by default but we set this for completeness
-    critic_coeff=2.0,
+    critic_coeff=0.5,
     loss_critic_type="smooth_l1",
+    normalize_advantage=True,
 )
 
 
@@ -159,8 +165,6 @@ eval_str = ""
 
 actions_per_epoch = []
 policy_params_per_epoch = []
-advantage_per_epoch = []
-advantage_std_per_epoch = []
 fidelity = []
 A_t = []
 # iterate over the collector until it reaches the total number of frames it was
@@ -168,13 +172,16 @@ A_t = []
 for i, tensordict_data in enumerate(collector):
     # batch_process: compute advantages, save stats
     advantage_module(tensordict_data)
-    print("advantage shape:", tensordict_data["advantage"].shape)
-    A_t_epoch = (
-        tensordict_data["advantage"].mean(dim=0).cpu().numpy()
-    )  # shape [T] je pense
+    """    
+    print(
+        "step_count (first 10):",
+        tensordict_data["step_count"][:10].squeeze(-1).tolist(),
+    )
+    """
+    A_t_epoch = tensordict_data["advantage"].mean(dim=0).cpu().numpy()  # shape [T, 1]
     A_t.append(A_t_epoch)
-    advantage_per_epoch.append(abs(tensordict_data["advantage"]).mean().item())
-    advantage_std_per_epoch.append(tensordict_data["advantage"].std().item())
+    adv_mean = tensordict_data["advantage"].mean().item()
+    adv_std = tensordict_data["advantage"].std().item()
 
     # pre_steps_log: save actions and policy params for plotting
     actions_per_epoch.append(tensordict_data["action"].cpu())
@@ -201,12 +208,12 @@ for i, tensordict_data in enumerate(collector):
 
     # post_steps_log
     train_reward = tensordict_data["next", "reward"].float().mean().item()
-    print(f"iter {i} | reward: {train_reward:.4f}")
-    adv_mean = advantage_per_epoch[-1]
-    adv_std = advantage_std_per_epoch[-1]
+    print(
+        f"iter {i} | reward: {train_reward:.4f} | advantage_mean: {adv_mean} | advantage_std: {adv_std}"
+    )
     lr_val = optim.param_groups[0]["lr"]
     logs["reward"].append(train_reward)
-    logs["step_count"].append(tensordict_data["step_count"].max().item())
+    # logs["step_count"].append(tensordict_data["step_count"].max().item())
     logs["lr"].append(lr_val)
     writer.add_scalar("reward/train", train_reward, i)
     writer.add_scalar("advantage/mean", adv_mean, i)
@@ -217,31 +224,10 @@ for i, tensordict_data in enumerate(collector):
     writer.add_scalar("policy/loc_mean", policy_params_per_epoch[-1][0], i)
     writer.add_scalar("policy/scale_mean", policy_params_per_epoch[-1][1], i)
     writer.add_scalar("train/lr", lr_val, i)
-    writer.add_scalar("train/step_count", logs["step_count"][-1], i)
+    # writer.add_scalar("train/step_count", logs["step_count"][-1], i)
+    writer.add_scalar("loss/entropy", loss_vals["loss_entropy"].item(), i)
     # pbar.update(tensordict_data.numel())
-    cum_reward_str = (
-        f"average reward={train_reward: 4.4f} (init={logs['reward'][0]: 4.4f})"
-    )
-    stepcount_str = f"step count (max): {logs['step_count'][-1]}"
-    lr_str = f"lr policy: {lr_val: 4.4f}"
-    if i % 10 == 0:
-        with set_exploration_type(ExplorationType.DETERMINISTIC), torch.no_grad():
-            eval_rollout = env.rollout(100, policy_module)
-            eval_reward = eval_rollout["next", "reward"].mean().item()
-            eval_reward_sum = eval_rollout["next", "reward"].sum().item()
-            logs["eval reward"].append(eval_reward)
-            logs["eval reward (sum)"].append(eval_reward_sum)
-            logs["eval step_count"].append(eval_rollout["step_count"].max().item())
-            writer.add_scalar("reward/eval", eval_reward, i)
-            eval_str = (
-                f"eval cumulative reward: {eval_reward_sum: 4.4f} "
-                f"(init: {logs['eval reward (sum)'][0]: 4.4f}), "
-                f"eval step-count: {logs['eval step_count'][-1]}"
-            )
-            del eval_rollout
-    scheduler.step()
-# print("advantage_per_epoch : ", advantage_per_epoch)
-# print("advantage_std_per_epoch : ", advantage_std_per_epoch)
+    # scheduler.step()
 
 writer.flush()
 writer.close()
@@ -249,15 +235,15 @@ writer.close()
 plt.figure(figsize=(10, 10))
 plt.plot(logs["reward"])
 plt.title("training rewards (average)")
-# plt.savefig("results.pdf")
+plt.savefig("results.pdf")
 plt.show()
 
 A_t_array = np.array(A_t)  # [num_epochs,T]
-N = 10
+N = 100
 A_t_mean = A_t_array[-N:].mean(axis=0)
 print("A_t_array shape:", A_t_array.shape)
 print("A_t_mean shape:", A_t_mean.shape)
 print("A_t_mean:", A_t_mean)
 plt.plot(range(len(A_t_mean)), A_t_mean)
-plt.show()
 plt.savefig("A_t_vs_step.pdf")
+plt.show()
