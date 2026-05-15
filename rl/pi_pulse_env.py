@@ -48,6 +48,7 @@ class PiPulseEnv(EnvBase):
     def _make_spec(self):
         self.observation_spec = Composite(
             observation=Unbounded(shape=(self.T + 1,), dtype=torch.float32),
+            fidelity=Unbounded(shape=(1,), dtype=torch.float32),
         )
         self.action_spec = Unbounded(shape=(self.Phi + 2,), dtype=torch.float32)
         self.reward_spec = Unbounded(shape=(1,), dtype=torch.float32)
@@ -64,7 +65,12 @@ class PiPulseEnv(EnvBase):
         ).float()  # [batch, T]
 
         return TensorDict(
-            observation=obs,
+            {
+                "observation": obs,
+                "fidelity": torch.zeros(
+                    (*batch, 1), dtype=torch.float32, device=self.device
+                ),
+            },
             batch_size=batch,
             device=self.device,
         )
@@ -88,24 +94,23 @@ class PiPulseEnv(EnvBase):
 
         # reward circuit
         F = torch.abs(self.psi[..., self.n_target, :]) ** 2  # shape [batch,1]
-        u = torch.rand(*batch, 1, generator=self.rng).to(self.device)  # shape [batch,1]
-        if (tensordict["step_count"] < self.T - 1).all():
-            m2 = torch.zeros_like(F, device=self.device)
-        else:
-            m2 = 2 * (u < F) - 1.0  # shape [batch,1]
-        reward = m2
+        is_last = (self.t == self.T - 1)[..., None]  # [batch, 1]
+        u = torch.rand(*batch, 1, generator=self.rng, device=self.device)
+        m2 = torch.where(is_last, 2 * (u < F).float() - 1.0, torch.zeros_like(F))
 
-        done = (self.t == self.T - 1)[..., None]
+        done = is_last
 
-        # one hot
-        self.t += 1  # avance le clock
+        # advance clock
+        self.t = (self.t + 1).clamp(max=self.T)
         obs = torch.nn.functional.one_hot(self.t, num_classes=self.T + 1).float()
+
         out = TensorDict(
             {
                 "observation": obs,
-                "reward": reward,
+                "reward": m2,
                 "done": done,
                 "terminated": done,
+                "fidelity": F,
             },
             batch_size=batch,
             device=self.device,

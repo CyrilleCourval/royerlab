@@ -41,8 +41,8 @@ Define hyperparameters
 is_fork = multiprocessing.get_start_method() == "fork"
 device = torch.device("cpu")
 num_cells = 32  # number of cells in each layer i.e. output dim.
-lr = 1e-2
-max_grad_norm = 1.0
+lr = 8e-4
+max_grad_norm = 0.5
 
 """
 Data collection parameters
@@ -57,13 +57,13 @@ total_frames = num_epochs * frames_per_batch
 """
 PPO parameters
 """
-sub_batch_size = 1000  # cardinality of the sub-samples gathered from the current data in the inner loop
+sub_batch_size = frames_per_batch  # cardinality of the sub-samples gathered from the current data in the inner loop
 clip_epsilon = (
     0.1  # clip value for PPO loss: see the equation in the intro for more context.
 )
 gamma = 0.99
 lmbda = 0.95
-entropy_eps = 0.2
+entropy_eps = 0.01
 
 batch = base_env.batch_size
 env = TransformedEnv(
@@ -110,6 +110,8 @@ value_net = nn.Sequential(
     nn.ReLU(),
     nn.Linear(num_cells, num_cells, device=device),
     nn.ReLU(),
+    nn.Linear(num_cells, num_cells, device=device),
+    nn.ReLU(),
     nn.Linear(num_cells, 1, device=device),
 )
 
@@ -146,7 +148,7 @@ loss_module = ClipPPOLoss(
     entropy_bonus=True,
     entropy_coeff=entropy_eps,
     # these keys match by default but we set this for completeness
-    critic_coeff=1.0,
+    critic_coeff=0.1,
     loss_critic_type="smooth_l1",
     normalize_advantage=True,
 )
@@ -168,16 +170,11 @@ A_t = []
 for i, tensordict_data in enumerate(collector):
     # batch_process: compute advantages, save stats
     advantage_module(tensordict_data)
-    """    
-    print(
-        "step_count (first 10):",
-        tensordict_data["step_count"][:10].squeeze(-1).tolist(),
-    )
-    """
     A_t_epoch = tensordict_data["advantage"].mean(dim=0).cpu().numpy()  # shape [T, 1]
     A_t.append(A_t_epoch)
     adv_mean = tensordict_data["advantage"].mean().item()
     adv_std = tensordict_data["advantage"].std().item()
+    mean_fidelity = tensordict_data["fidelity"].float().mean().item()
 
     # pre_steps_log: save actions and policy params for plotting
     actions_per_epoch.append(tensordict_data["action"].cpu())
@@ -189,7 +186,7 @@ for i, tensordict_data in enumerate(collector):
     replay_buffer.extend(data_view.cpu())
 
     # optim loop
-    for _ in range(8 * (frames_per_batch // sub_batch_size)):
+    for _ in range(frames_per_batch // sub_batch_size):
         # process_optim_batch
         subdata = replay_buffer.sample(sub_batch_size)
         # loss
@@ -205,7 +202,7 @@ for i, tensordict_data in enumerate(collector):
     # post_steps_log
     train_reward = tensordict_data["next", "reward"].float().mean().item()
     print(
-        f"iter {i} | reward: {train_reward:.4f} | advantage_mean: {adv_mean:.4f} | advantage_std: {adv_std:.4f} | scale_mean: {td["scale"].mean().item():.4f}"
+        f"iter {i} | reward: {train_reward:.4f} | advantage_mean: {adv_mean:.4f} | advantage_std: {adv_std:.4f} | scale_mean: {td["scale"].mean().item():.4f} | mean_fidelity: {mean_fidelity:.4f}"
     )
     lr_val = optim.param_groups[0]["lr"]
     logs["reward"].append(train_reward)
@@ -223,7 +220,7 @@ for i, tensordict_data in enumerate(collector):
     # writer.add_scalar("train/step_count", logs["step_count"][-1], i)
     writer.add_scalar("loss/entropy", loss_vals["loss_entropy"].item(), i)
     # pbar.update(tensordict_data.numel())
-    # scheduler.step()
+    scheduler.step()
 
 writer.flush()
 writer.close()
@@ -234,7 +231,7 @@ plt.title("training rewards (average)")
 plt.savefig("results.pdf")
 plt.show()
 
-A_t_array = np.array(A_t)  # [num_epochs,T]
+A_t_array = np.array(A_t)  # [num_epochs,T]yes
 N = 100
 A_t_mean = A_t_array[-N:].mean(axis=0)
 print("A_t_array shape:", A_t_array.shape)
