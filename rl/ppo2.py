@@ -39,11 +39,7 @@ from pi_pulse_env import env as base_env
 Define hyperparameters
 """
 is_fork = multiprocessing.get_start_method() == "fork"
-device = (
-    torch.device(0)
-    if torch.cuda.is_available() and not is_fork
-    else torch.device("cpu")
-)
+device = torch.device("cpu")
 num_cells = 32  # number of cells in each layer i.e. output dim.
 lr = 1e-2
 max_grad_norm = 1.0
@@ -61,20 +57,20 @@ total_frames = num_epochs * frames_per_batch
 """
 PPO parameters
 """
-sub_batch_size = 500  # cardinality of the sub-samples gathered from the current data in the inner loop
+sub_batch_size = 1000  # cardinality of the sub-samples gathered from the current data in the inner loop
 clip_epsilon = (
     0.1  # clip value for PPO loss: see the equation in the intro for more context.
 )
 gamma = 0.99
 lmbda = 0.95
-entropy_eps = 0.0
+entropy_eps = 0.2
 
 batch = base_env.batch_size
 env = TransformedEnv(
     base_env,
     Compose(
         DoubleToFloat(),
-        # StepCounter(max_steps=5),  # T = 5
+        StepCounter(max_steps=5),  # T = 5
         InitTracker(),
         BatchSizeTransform(batch_size=batch),
     ),
@@ -150,7 +146,7 @@ loss_module = ClipPPOLoss(
     entropy_bonus=True,
     entropy_coeff=entropy_eps,
     # these keys match by default but we set this for completeness
-    critic_coeff=0.5,
+    critic_coeff=1.0,
     loss_critic_type="smooth_l1",
     normalize_advantage=True,
 )
@@ -193,7 +189,7 @@ for i, tensordict_data in enumerate(collector):
     replay_buffer.extend(data_view.cpu())
 
     # optim loop
-    for _ in range(frames_per_batch // sub_batch_size):
+    for _ in range(8 * (frames_per_batch // sub_batch_size)):
         # process_optim_batch
         subdata = replay_buffer.sample(sub_batch_size)
         # loss
@@ -209,7 +205,7 @@ for i, tensordict_data in enumerate(collector):
     # post_steps_log
     train_reward = tensordict_data["next", "reward"].float().mean().item()
     print(
-        f"iter {i} | reward: {train_reward:.4f} | advantage_mean: {adv_mean} | advantage_std: {adv_std}"
+        f"iter {i} | reward: {train_reward:.4f} | advantage_mean: {adv_mean:.4f} | advantage_std: {adv_std:.4f} | scale_mean: {td["scale"].mean().item():.4f}"
     )
     lr_val = optim.param_groups[0]["lr"]
     logs["reward"].append(train_reward)

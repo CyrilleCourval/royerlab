@@ -47,7 +47,7 @@ class PiPulseEnv(EnvBase):
 
     def _make_spec(self):
         self.observation_spec = Composite(
-            observation=Unbounded(shape=(self.T,), dtype=torch.float32),
+            observation=Unbounded(shape=(self.T + 1,), dtype=torch.float32),
         )
         self.action_spec = Unbounded(shape=(self.Phi + 2,), dtype=torch.float32)
         self.reward_spec = Unbounded(shape=(1,), dtype=torch.float32)
@@ -56,9 +56,11 @@ class PiPulseEnv(EnvBase):
         batch = tensordict.batch_size if tensordict is not None else self.batch_size
         self.psi = self.psi_reset.expand(*batch, self.N, 1).clone()
 
-        self.t = torch.zeros(batch, dtype=torch.long, device=self.device)
+        self.t = torch.zeros(
+            batch, dtype=torch.long, device=self.device
+        )  # one_hot veut des entiers fak long
         obs = torch.nn.functional.one_hot(
-            self.t, num_classes=self.T
+            self.t, num_classes=self.T + 1
         ).float()  # [batch, T]
 
         return TensorDict(
@@ -85,27 +87,25 @@ class PiPulseEnv(EnvBase):
         self.psi = D.conj().T @ (snap[:, None] * (D @ self.psi))
 
         # reward circuit
-        F = torch.abs(self.psi[..., self.n_target, 0]) ** 2  # shape [batch]
+        F = torch.abs(self.psi[..., self.n_target, :]) ** 2  # shape [batch,1]
         u = torch.rand(*batch, 1, generator=self.rng).to(self.device)  # shape [batch,1]
-        # if (tensordict["step_count"] != 5).all():
-        # m2 = torch.zeros_like(F, device=self.device)
-        # else:
-
-        m2 = 2 * (u < F[..., None]) - 1.0  # shape [batch,1]
-        # m2[u < F] = -1.0
+        if (tensordict["step_count"] < self.T - 1).all():
+            m2 = torch.zeros_like(F, device=self.device)
+        else:
+            m2 = 2 * (u < F) - 1.0  # shape [batch,1]
         reward = m2
 
-        done = torch.zeros((*batch, 1), dtype=torch.bool, device=self.device)
+        done = (self.t == self.T - 1)[..., None]
 
         # one hot
-        self.t[done.squeeze(-1)] = 0
-        self.t += 1
-        obs = torch.nn.functional.one_hot(self.t, num_classes=self.T).float()
+        self.t += 1  # avance le clock
+        obs = torch.nn.functional.one_hot(self.t, num_classes=self.T + 1).float()
         out = TensorDict(
             {
                 "observation": obs,
                 "reward": reward,
                 "done": done,
+                "terminated": done,
             },
             batch_size=batch,
             device=self.device,
@@ -118,10 +118,5 @@ class PiPulseEnv(EnvBase):
 
 
 is_fork = multiprocessing.get_start_method() == "fork"
-device = (
-    torch.device(0)
-    if torch.cuda.is_available() and not is_fork
-    else torch.device("cpu")
-)
-env = PiPulseEnv(device=device, n_target=3)
-check_env_specs(env)
+device = torch.device("cpu")
+env = PiPulseEnv(device=device, n_target=1)
