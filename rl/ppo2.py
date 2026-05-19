@@ -40,8 +40,8 @@ Define hyperparameters
 """
 is_fork = multiprocessing.get_start_method() == "fork"
 device = torch.device("cpu")
-num_cells = 32  # number of cells in each layer i.e. output dim.
-lr = 8e-4
+num_cells = 128  # number of cells in each layer i.e. output dim.
+lr = 1e-3
 max_grad_norm = 0.5
 
 """
@@ -51,7 +51,7 @@ writer = SummaryWriter(
     f"logs/n{base_env.n_target}_{time.strftime('%Y-%m-%d_%Hh%M', time.localtime())}"
 )
 frames_per_batch = 1000
-num_epochs = 500  # optimization steps per batch of data collected
+num_epochs = 2000  # optimization steps per batch of data collected
 total_frames = num_epochs * frames_per_batch
 
 """
@@ -63,7 +63,7 @@ clip_epsilon = (
 )
 gamma = 0.99
 lmbda = 0.95
-entropy_eps = 0.01
+entropy_eps = 0.0
 
 batch = base_env.batch_size
 env = TransformedEnv(
@@ -105,15 +105,12 @@ policy_module = ProbabilisticActor(
     safe=True,
     # we'll need the log-prob for the numerator of the importance weights
 )
-value_net = nn.Sequential(
-    nn.Linear(env.observation_spec["observation"].shape[-1], num_cells, device=device),
-    nn.ReLU(),
-    nn.Linear(num_cells, num_cells, device=device),
-    nn.ReLU(),
-    nn.Linear(num_cells, num_cells, device=device),
-    nn.ReLU(),
-    nn.Linear(num_cells, 1, device=device),
-)
+value_net = nn.Linear(env.observation_spec["observation"].shape[-1], 1, device=device)
+# nn.Sequential(
+#     nn.Linear(env.observation_spec["observation"].shape[-1], num_cells, device=device),
+#     nn.ReLU(),
+#     nn.Linear(num_cells, 1, device=device),
+# )
 
 value_module = ValueOperator(
     module=value_net,
@@ -148,7 +145,7 @@ loss_module = ClipPPOLoss(
     entropy_bonus=True,
     entropy_coeff=entropy_eps,
     # these keys match by default but we set this for completeness
-    critic_coeff=0.1,
+    critic_coeff=1.0,
     loss_critic_type="smooth_l1",
     normalize_advantage=True,
 )

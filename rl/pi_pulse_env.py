@@ -57,16 +57,17 @@ class PiPulseEnv(EnvBase):
         batch = tensordict.batch_size if tensordict is not None else self.batch_size
         self.psi = self.psi_reset.expand(*batch, self.N, 1).clone()
 
-        self.t = torch.zeros(
-            batch, dtype=torch.long, device=self.device
-        )  # one_hot veut des entiers fak long
-        obs = torch.nn.functional.one_hot(
-            self.t, num_classes=self.T + 1
-        ).float()  # [batch, T]
+        self.t = 0
+        self.obs = torch.zeros(
+            (*batch, self.T + 1), dtype=torch.float32, device=self.device
+        )  # [batch, T]
+        self.obs[..., 0] = 1
+        self.obs_update = torch.zeros(2, dtype=torch.float32, device=self.device)
+        self.obs_update[1] = 1
 
         return TensorDict(
             {
-                "observation": obs,
+                "observation": self.obs,
                 "fidelity": torch.zeros(
                     (*batch, 1), dtype=torch.float32, device=self.device
                 ),
@@ -81,6 +82,8 @@ class PiPulseEnv(EnvBase):
         phi = action[..., : self.Phi]
         alpha_re = action[..., self.Phi]
         alpha_im = action[..., self.Phi + 1]
+        alpha_re = alpha_re[..., None]
+        alpha_im = alpha_im[..., None]
 
         # ctrl circuit
         D = (
@@ -92,25 +95,26 @@ class PiPulseEnv(EnvBase):
         snap[: self.Phi] = torch.exp(1j * phi)
         self.psi = D.conj().T @ (snap[:, None] * (D @ self.psi))
 
-        # reward circuit
-        F = torch.abs(self.psi[..., self.n_target, :]) ** 2  # shape [batch,1]
-        is_last = (self.t == self.T - 1)[..., None]  # [batch, 1]
-        u = torch.rand(*batch, 1, generator=self.rng, device=self.device)
-        m2 = torch.where(is_last, 2 * (u < F).float() - 1.0, torch.zeros_like(F))
-
-        done = is_last
-
         # advance clock
-        self.t = (self.t + 1).clamp(max=self.T)
-        obs = torch.nn.functional.one_hot(self.t, num_classes=self.T + 1).float()
+        self.obs[..., self.t : self.t + 2] = self.obs_update
+        self.t += 1
+
+        # reward circuit
+        if self.t == self.T - 1:
+            F = torch.abs(self.psi[..., self.n_target, :]) ** 2  # shape [batch,1]
+            u = torch.rand(*batch, 1, generator=self.rng, device=self.device)
+            m2 = 2 * (u < F) - 1.0
+        else:
+            m2 = torch.zeros((*batch, 1), device=self.device)
+        done = self.obs[..., -1].bool()  # [batch, 1]
 
         out = TensorDict(
             {
-                "observation": obs,
+                "observation": self.obs,
                 "reward": m2,
                 "done": done,
                 "terminated": done,
-                "fidelity": F,
+                # "fidelity": F,
             },
             batch_size=batch,
             device=self.device,
