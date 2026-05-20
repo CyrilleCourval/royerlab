@@ -134,10 +134,6 @@ collector = SyncDataCollector(
     device=device,
     # postproc=t.inv,
 )
-replay_buffer = ReplayBuffer(
-    storage=LazyTensorStorage(max_size=batch),
-    sampler=SamplerWithoutReplacement(),
-)
 advantage_module = GAE(
     gamma=gamma,
     lmbda=lmbda,
@@ -168,7 +164,6 @@ eval_str = ""
 
 actions_per_epoch = []
 policy_params_per_epoch = []
-fidelity = []
 A_t = []
 # iterate over the collector until it reaches the total number of frames it was
 # designed to collect:
@@ -185,23 +180,14 @@ for i, tensordict_data in enumerate(collector):
     td = policy_module(env.reset())
     policy_params_per_epoch.append((td["loc"].mean().item(), td["scale"].mean().item()))
 
-    # pre_optim_steps: fill replay buffer
     data_view = tensordict_data.reshape(-1)
-    replay_buffer.extend(data_view.cpu())
 
-    # optim loop
-    for _ in range(batch // sub_batch_size):
-        # process_optim_batch
-        subdata = replay_buffer.sample(sub_batch_size)
-        # loss
-        loss_vals = loss_module(subdata.to(device))
-        loss_value = loss_vals["loss_objective"] + loss_vals["loss_critic"]
-        # post_loss: backward + grad clip
-        loss_value.backward()
-        torch.nn.utils.clip_grad_norm_(loss_module.parameters(), max_grad_norm)
-        # post_optim
-        optim.step()
-        optim.zero_grad()
+    loss_vals = loss_module(data_view.to(device))
+    loss_value = loss_vals["loss_objective"] + loss_vals["loss_critic"]
+    loss_value.backward()
+    torch.nn.utils.clip_grad_norm_(loss_module.parameters(), max_grad_norm)
+    optim.step()
+    optim.zero_grad()
 
     # post_steps_log
     train_reward = tensordict_data["next", "reward"][:, -1, 0].float().mean().item()
@@ -210,7 +196,6 @@ for i, tensordict_data in enumerate(collector):
     )
     lr_val = optim.param_groups[0]["lr"]
     logs["reward"].append(train_reward)
-    # logs["step_count"].append(tensordict_data["step_count"].max().item())
     logs["lr"].append(lr_val)
     writer.add_scalar("reward/train", train_reward, i)
     writer.add_scalar("advantage/mean", adv_mean, i)
@@ -221,9 +206,7 @@ for i, tensordict_data in enumerate(collector):
     writer.add_scalar("policy/loc_mean", policy_params_per_epoch[-1][0], i)
     writer.add_scalar("policy/scale_mean", policy_params_per_epoch[-1][1], i)
     writer.add_scalar("train/lr", lr_val, i)
-    # writer.add_scalar("train/step_count", logs["step_count"][-1], i)
     writer.add_scalar("loss/entropy", loss_vals["loss_entropy"].item(), i)
-    # pbar.update(tensordict_data.numel())
     # scheduler.step()
 
 writer.flush()
