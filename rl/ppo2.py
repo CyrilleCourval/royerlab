@@ -18,6 +18,7 @@ from torchrl.envs import (
     InitTracker,
     TensorDictPrimer,
     BatchSizeTransform,
+    Reward2GoTransform,
 )
 from torch.utils.tensorboard import SummaryWriter
 from torchrl.envs.utils import check_env_specs, ExplorationType, set_exploration_type
@@ -41,7 +42,7 @@ Define hyperparameters
 is_fork = multiprocessing.get_start_method() == "fork"
 device = torch.device("cpu")
 num_cells = 128  # number of cells in each layer i.e. output dim.
-lr = 1e-3
+lr = 2e-3
 max_grad_norm = 0.5
 
 """
@@ -50,14 +51,14 @@ Data collection parameters
 writer = SummaryWriter(
     f"logs/n{base_env.n_target}_{time.strftime('%Y-%m-%d_%Hh%M', time.localtime())}"
 )
-frames_per_batch = 1000
-num_epochs = 2000  # optimization steps per batch of data collected
-total_frames = num_epochs * frames_per_batch
+batch = 1000
+num_epochs = 500  # optimization steps per batch of data collected
+total_frames = num_epochs * batch
 
 """
 PPO parameters
 """
-sub_batch_size = frames_per_batch  # cardinality of the sub-samples gathered from the current data in the inner loop
+sub_batch_size = batch  # cardinality of the sub-samples gathered from the current data in the inner loop
 clip_epsilon = (
     0.1  # clip value for PPO loss: see the equation in the intro for more context.
 )
@@ -65,14 +66,14 @@ gamma = 0.99
 lmbda = 0.95
 entropy_eps = 0.0
 
-batch = base_env.batch_size
+t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
 env = TransformedEnv(
     base_env,
     Compose(
-        DoubleToFloat(),
-        StepCounter(max_steps=5),  # T = 5
+        # DoubleToFloat(),
+        # StepCounter(max_steps=5),  # T = 5
+        BatchSizeTransform(batch_size=[batch]),
         InitTracker(),
-        BatchSizeTransform(batch_size=batch),
     ),
 )
 lstm_module = LSTMModule(
@@ -105,7 +106,10 @@ policy_module = ProbabilisticActor(
     safe=True,
     # we'll need the log-prob for the numerator of the importance weights
 )
-value_net = nn.Linear(env.observation_spec["observation"].shape[-1], 1, device=device)
+value_net = nn.Sequential(
+    nn.Linear(env.observation_spec["observation"].shape[-1], num_cells, device=device),
+    nn.Linear(num_cells, 1),
+)
 # nn.Sequential(
 #     nn.Linear(env.observation_spec["observation"].shape[-1], num_cells, device=device),
 #     nn.ReLU(),
@@ -120,14 +124,16 @@ value_module = ValueOperator(
 collector = SyncDataCollector(
     env,
     policy_module,
-    frames_per_batch=frames_per_batch,
-    total_frames=total_frames,
+    frames_per_batch=batch * 5,
+    max_frames_per_traj=5,
+    total_frames=total_frames * 5,
     split_trajs=True,
     reset_at_each_iter=False,
     device=device,
+    postproc=t.inv,
 )
 replay_buffer = ReplayBuffer(
-    storage=LazyTensorStorage(max_size=frames_per_batch),
+    storage=LazyTensorStorage(max_size=batch),
     sampler=SamplerWithoutReplacement(),
 )
 advantage_module = GAE(
@@ -137,7 +143,7 @@ advantage_module = GAE(
     average_gae=False,
     device=device,
 )
-
+advantage_module.set_keys(reward="reward_to_go")
 loss_module = ClipPPOLoss(
     actor_network=policy_module,
     critic_network=value_module,
@@ -145,7 +151,7 @@ loss_module = ClipPPOLoss(
     entropy_bonus=True,
     entropy_coeff=entropy_eps,
     # these keys match by default but we set this for completeness
-    critic_coeff=1.0,
+    critic_coeff=0.1,
     loss_critic_type="smooth_l1",
     normalize_advantage=True,
 )
@@ -153,7 +159,7 @@ loss_module = ClipPPOLoss(
 
 optim = torch.optim.Adam(loss_module.parameters(), lr)
 scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-    optim, total_frames // frames_per_batch, 0.0
+    optim, total_frames // batch, 0.0
 )
 logs = defaultdict(list)
 eval_str = ""
@@ -183,7 +189,7 @@ for i, tensordict_data in enumerate(collector):
     replay_buffer.extend(data_view.cpu())
 
     # optim loop
-    for _ in range(frames_per_batch // sub_batch_size):
+    for _ in range(batch // sub_batch_size):
         # process_optim_batch
         subdata = replay_buffer.sample(sub_batch_size)
         # loss
@@ -197,9 +203,9 @@ for i, tensordict_data in enumerate(collector):
         optim.zero_grad()
 
     # post_steps_log
-    train_reward = tensordict_data["next", "reward"].float().mean().item()
+    train_reward = tensordict_data["next", "reward"][:, -1, 0].float().mean().item()
     print(
-        f"iter {i} | reward: {train_reward:.4f} | advantage_mean: {adv_mean:.4f} | advantage_std: {adv_std:.4f} | scale_mean: {td["scale"].mean().item():.4f} | mean_fidelity: {mean_fidelity:.4f}"
+        f"iter {i} | reward: {train_reward:.4f} | advantage_mean: {adv_mean:.4f} | advantage_std: {adv_std:.4f} | scale_mean: {td["scale"].mean().item():.4f}"
     )
     lr_val = optim.param_groups[0]["lr"]
     logs["reward"].append(train_reward)
@@ -217,7 +223,7 @@ for i, tensordict_data in enumerate(collector):
     # writer.add_scalar("train/step_count", logs["step_count"][-1], i)
     writer.add_scalar("loss/entropy", loss_vals["loss_entropy"].item(), i)
     # pbar.update(tensordict_data.numel())
-    scheduler.step()
+    # scheduler.step()
 
 writer.flush()
 writer.close()
@@ -228,8 +234,8 @@ plt.title("training rewards (average)")
 plt.savefig("results.pdf")
 plt.show()
 
-A_t_array = np.array(A_t)  # [num_epochs,T]yes
-N = 100
+A_t_array = np.array(A_t)  # [num_epochs,T]
+N = 1
 A_t_mean = A_t_array[-N:].mean(axis=0)
 print("A_t_array shape:", A_t_array.shape)
 print("A_t_mean shape:", A_t_mean.shape)
