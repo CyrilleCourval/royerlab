@@ -34,7 +34,7 @@ import multiprocessing
 import time
 import numpy as np
 
-from pi_pulse_env import env as base_env
+from fock_prep_env import env as base_env
 
 """
 Define hyperparameters
@@ -42,8 +42,9 @@ Define hyperparameters
 is_fork = multiprocessing.get_start_method() == "fork"
 device = torch.device("cpu")
 num_cells = 128  # number of cells in each layer i.e. output dim.
-lr = 1e-3
+lr = 5e-4
 max_grad_norm = 1.0
+critic_coeff = 0.5
 
 """
 Data collection parameters
@@ -52,7 +53,7 @@ writer = SummaryWriter(
     f"logs/n{base_env.n_target}_{time.strftime('%Y-%m-%d_%Hh%M', time.localtime())}"
 )
 batch = 1000
-num_epochs = 500  # optimization steps per batch of data collected
+num_epochs = 4000  # optimization steps per batch of data collected
 total_frames = num_epochs * batch
 
 """
@@ -66,7 +67,7 @@ gamma = 0.99
 lmbda = 0.95
 entropy_eps = 0.0
 
-t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
+# t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
 env = TransformedEnv(
     base_env,
     Compose(
@@ -131,7 +132,7 @@ collector = SyncDataCollector(
     split_trajs=True,
     reset_at_each_iter=True,
     device=device,
-    postproc=t.inv,
+    # postproc=t.inv,
 )
 replay_buffer = ReplayBuffer(
     storage=LazyTensorStorage(max_size=batch),
@@ -144,15 +145,15 @@ advantage_module = GAE(
     average_gae=False,
     device=device,
 )
-advantage_module.set_keys(reward="reward_to_go")
+# advantage_module.set_keys(reward="reward_to_go")
 loss_module = ClipPPOLoss(
     actor_network=policy_module,
     critic_network=value_module,
     clip_epsilon=clip_epsilon,
     entropy_bonus=True,
-    entropy_coeff=0.0,
+    entropy_coeff=entropy_eps,
     # these keys match by default but we set this for completeness
-    critic_coeff=1.0,
+    critic_coeff=critic_coeff,
     loss_critic_type="smooth_l1",
     normalize_advantage=True,
 )
@@ -178,7 +179,6 @@ for i, tensordict_data in enumerate(collector):
     A_t.append(A_t_epoch)
     adv_mean = tensordict_data["advantage"].mean().item()
     adv_std = tensordict_data["advantage"].std().item()
-    mean_fidelity = tensordict_data["fidelity"].float().mean().item()
 
     # pre_steps_log: save actions and policy params for plotting
     actions_per_epoch.append(tensordict_data["action"].cpu())

@@ -50,7 +50,6 @@ class PiPulseEnv(EnvBase):
     def _make_spec(self):
         self.observation_spec = Composite(
             observation=Unbounded(shape=(self.T + 1,), dtype=torch.float32),
-            fidelity=Unbounded(shape=(1,), dtype=torch.float32),
         )
         self.action_spec = Unbounded(shape=(self.Phi + 2,), dtype=torch.float32)
         self.reward_spec = Unbounded(shape=(1,), dtype=torch.float32)
@@ -65,7 +64,7 @@ class PiPulseEnv(EnvBase):
         self.obs = torch.broadcast_to(self.obs_reset, (*batch, self.T + 1)).clone()
 
         return TensorDict(
-            {"observation": self.obs.clone()},  # [batch, T],  # [batch, T]
+            {"observation": self.obs.clone()},  # [batch, T]
             batch_size=batch,
             device=self.device,
         )
@@ -73,7 +72,7 @@ class PiPulseEnv(EnvBase):
     def _step(self, tensordict):
         batch = tensordict.batch_size
         action = tensordict["action"]  # shape [batch, Phi+2]
-        phi = action[..., : self.Phi]
+        phi = torch.tanh(action[..., : self.Phi]) * torch.pi * 1.1
         alpha_re = action[..., self.Phi]
         alpha_im = action[..., self.Phi + 1]
         alpha_re = alpha_re[..., None, None]
@@ -81,10 +80,10 @@ class PiPulseEnv(EnvBase):
 
         # ctrl circuit
         M1 = torch.exp(1j * 2**0.5 * alpha_im * self.lambda_x) * torch.eye(
-            self.N, device=self.device
+            self.N, dtype=torch.complex64, device=self.device
         )  # [batch,N,N]
         M2 = torch.exp(-1j * 2**0.5 * alpha_re * self.lambda_p) * torch.eye(
-            self.N, device=self.device
+            self.N, dtype=torch.complex64, device=self.device
         )  # [batch,N,N]
 
         D = self.Ux @ M1 @ self.U_dagxUp @ M2 @ self.Up.conj().mT  # [batch,N,N]
@@ -118,7 +117,6 @@ class PiPulseEnv(EnvBase):
                 "reward": m2,
                 "done": torch.broadcast_to(done, (*batch, 1)),
                 "terminated": torch.broadcast_to(done, (*batch, 1)),
-                # "fidelity": F,
             },
             batch_size=batch,
             device=self.device,
@@ -133,3 +131,4 @@ class PiPulseEnv(EnvBase):
 is_fork = multiprocessing.get_start_method() == "fork"
 device = torch.device("cpu")
 env = PiPulseEnv(device=device, n_target=1)
+check_env_specs(env=env)
