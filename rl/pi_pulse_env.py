@@ -29,8 +29,10 @@ class PiPulseEnv(EnvBase):
         self.Phi = 15
         self.n_target = n_target
         self.T = 5
-        idx = torch.arange(self.N - 1, device=self.device)
-        a = torch.diag(torch.sqrt(idx), 1)
+        idx = torch.arange(1, self.N, device=self.device).float()
+        a = torch.diag(torch.sqrt(idx), 1).to(torch.complex64)
+        x = (a + a.conj().mT) / 2**0.5
+        p = 1j * (a.conj().mT - a) / 2**0.5
         self.psi_reset = torch.zeros(
             self.N, 1, dtype=torch.complex64, device=self.device
         )
@@ -41,13 +43,9 @@ class PiPulseEnv(EnvBase):
             self.T + 1, dtype=torch.float32, device=self.device
         )
         self.obs_reset[..., 0] = 1
-
-        x = (a + a.conj().mT).to(torch.complex64) / 2**0.5
-        p = 1j * (a.conj().mT - a) / 2**0.5
         self.lambda_x, self.Ux = torch.linalg.eigh(x)
         self.lambda_p, self.Up = torch.linalg.eigh(p)
         self.U_dagxUp = self.Ux.conj().mT @ self.Up
-        print(self.Ux)
 
     def _make_spec(self):
         self.observation_spec = Composite(
@@ -59,17 +57,15 @@ class PiPulseEnv(EnvBase):
 
     def _reset(self, tensordict):
         batch = tensordict.batch_size if tensordict is not None else self.batch_size
-        self.psi = torch.broadcast_to(self.psi_reset.clone(), (*batch, self.N, 1))
 
+        self.psi = torch.broadcast_to(
+            self.psi_reset.clone(), (*batch, self.N, 1)
+        ).clone()
         self.t = 0
-        self.obs = self.obs_reset.clone()
+        self.obs = torch.broadcast_to(self.obs_reset, (*batch, self.T + 1)).clone()
 
         return TensorDict(
-            {
-                "observation": torch.broadcast_to(
-                    self.obs, (*batch, self.T + 1)
-                ).clone()  # [batch, T],  # [batch, T]
-            },
+            {"observation": self.obs.clone()},  # [batch, T],  # [batch, T]
             batch_size=batch,
             device=self.device,
         )
@@ -84,16 +80,23 @@ class PiPulseEnv(EnvBase):
         alpha_im = alpha_im[..., None, None]
 
         # ctrl circuit
-        M1 = torch.exp(1j * 2**0.5 * alpha_im * self.lambda_x) * torch.eye(self.N)
-        M2 = torch.exp(-1j * 2**0.5 * alpha_re * self.lambda_p) * torch.eye(self.N)
-        D = self.Ux @ M1 @ self.U_dagxUp @ M2 @ self.Up.conj().mT
+        M1 = torch.exp(1j * 2**0.5 * alpha_im * self.lambda_x) * torch.eye(
+            self.N, device=self.device
+        )  # [batch,N,N]
+        M2 = torch.exp(-1j * 2**0.5 * alpha_re * self.lambda_p) * torch.eye(
+            self.N, device=self.device
+        )  # [batch,N,N]
 
+        D = self.Ux @ M1 @ self.U_dagxUp @ M2 @ self.Up.conj().mT  # [batch,N,N]
         snap = torch.ones((*batch, self.N), dtype=torch.complex64, device=self.device)
         snap[..., : self.Phi] = torch.exp(1j * phi)
         self.psi = D.conj().mT @ (
-            (snap[..., None] * torch.eye(self.N)) @ (D @ self.psi)
+            (
+                snap[..., None]
+                * torch.eye(self.N, dtype=torch.complex64, device=self.device)
+            )
+            @ (D @ self.psi)
         )
-
         # advance clock
         self.obs[..., self.t : self.t + 2] = self.obs_update
         self.t += 1
@@ -102,10 +105,10 @@ class PiPulseEnv(EnvBase):
         if self.t == self.T:
             F = torch.abs(self.psi[..., self.n_target, :]) ** 2  # shape [batch,1]
             u = torch.rand(*batch, 1, generator=self.rng, device=self.device)
-            m2 = 2 * F - 1.0  # 2 * (u < F) - 1.0
+            m2 = 2 * (u < F) - 1.0  # 2 * (u < F) - 1.0
         else:
             m2 = torch.zeros((*batch, 1), device=self.device)
-        done = self.obs[-1].bool()  # [batch, 1]
+        done = self.obs[..., -1:].bool()  # [batch, 1]
 
         out = TensorDict(
             {

@@ -42,8 +42,8 @@ Define hyperparameters
 is_fork = multiprocessing.get_start_method() == "fork"
 device = torch.device("cpu")
 num_cells = 128  # number of cells in each layer i.e. output dim.
-lr = 2e-3
-max_grad_norm = 0.5
+lr = 1e-3
+max_grad_norm = 1.0
 
 """
 Data collection parameters
@@ -108,6 +108,7 @@ policy_module = ProbabilisticActor(
 )
 value_net = nn.Sequential(
     nn.Linear(env.observation_spec["observation"].shape[-1], num_cells, device=device),
+    nn.ReLU(),
     nn.Linear(num_cells, 1),
 )
 # nn.Sequential(
@@ -128,7 +129,7 @@ collector = SyncDataCollector(
     max_frames_per_traj=5,
     total_frames=total_frames * 5,
     split_trajs=True,
-    reset_at_each_iter=False,
+    reset_at_each_iter=True,
     device=device,
     postproc=t.inv,
 )
@@ -149,9 +150,9 @@ loss_module = ClipPPOLoss(
     critic_network=value_module,
     clip_epsilon=clip_epsilon,
     entropy_bonus=True,
-    entropy_coeff=entropy_eps,
+    entropy_coeff=0.0,
     # these keys match by default but we set this for completeness
-    critic_coeff=0.1,
+    critic_coeff=1.0,
     loss_critic_type="smooth_l1",
     normalize_advantage=True,
 )
