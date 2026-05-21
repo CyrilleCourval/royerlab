@@ -103,7 +103,7 @@ class FockPrepEnv(EnvBase):
         # reward circuit
         if self.t == self.T:
             F = torch.abs(self.psi[..., self.n_target, :]) ** 2  # shape [batch,1]
-            u = torch.rand(*batch, 1, generator=self.rng, device=self.device)
+            u = torch.rand(*batch, 1, device=self.device)
             m2 = 2.0 * (u < F) - 1.0  # 2 * (u < F) - 1.0
         else:
             m2 = torch.zeros((*batch, 1), device=self.device)
@@ -123,8 +123,7 @@ class FockPrepEnv(EnvBase):
         )
         return out
 
-    def _set_seed(self, seed: Optional[int]) -> None:
-        rng = torch.manual_seed(seed)
-        self.rng = rng
-
-
+    def _set_seed(self, seed: int | None) -> None:
+        if seed is not None:
+            torch.manual_seed(seed)
+        self.seed = seed

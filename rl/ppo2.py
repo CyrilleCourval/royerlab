@@ -40,15 +40,19 @@ import numpy as np
 from fock_prep_env import FockPrepEnv
 
 is_fork = multiprocessing.get_start_method() == "fork"
-device = torch.device("cpu")
-base_env = FockPrepEnv(device=device, n_target=4)
+device = (
+    torch.device(0)
+    if torch.cuda.is_available() and not is_fork
+    else torch.device("cpu")
+)
+base_env = FockPrepEnv(device=device, n_target=7)
 """
 Define hyperparameters
 """
 num_cells = 256  # number of cells in each layer i.e. output dim.
-lr = 1e-3
+lr = 5e-4
 max_grad_norm = 1.0
-critic_coeff = 0.5
+critic_coeff = 0.05  # decrease with n_target
 
 """
 Data collection parameters
@@ -66,7 +70,7 @@ clip_epsilon = (
 )
 gamma = 0.99
 lmbda = 0.95
-entropy_eps = 5e-3
+entropy_eps = 0.01  # increase whith n_target
 
 
 # t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
