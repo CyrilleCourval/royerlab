@@ -13,7 +13,7 @@ import multiprocessing
 
 
 # BatchSizeTransform
-class PiPulseEnv(EnvBase):
+class FockPrepEnv(EnvBase):
     batch_locked = False
 
     def __init__(self, seed=None, device="cpu", n_target=1):
@@ -104,16 +104,16 @@ class PiPulseEnv(EnvBase):
         if self.t == self.T:
             F = torch.abs(self.psi[..., self.n_target, :]) ** 2  # shape [batch,1]
             u = torch.rand(*batch, 1, generator=self.rng, device=self.device)
-            m2 = 2 * (u < F) - 1.0  # 2 * (u < F) - 1.0
+            m2 = 2.0 * (u < F) - 1.0  # 2 * (u < F) - 1.0
         else:
             m2 = torch.zeros((*batch, 1), device=self.device)
         done = self.obs[..., -1:].bool()  # [batch, 1]
 
         out = TensorDict(
             {
-                "observation": torch.broadcast_to(
-                    self.obs, (*batch, self.T + 1)
-                ),  # [batch, T]
+                "observation": (
+                    torch.broadcast_to(self.obs, (*batch, self.T + 1))
+                ).clone(),  # [batch, T]
                 "reward": m2,
                 "done": torch.broadcast_to(done, (*batch, 1)),
                 "terminated": torch.broadcast_to(done, (*batch, 1)),
@@ -128,7 +128,3 @@ class PiPulseEnv(EnvBase):
         self.rng = rng
 
 
-is_fork = multiprocessing.get_start_method() == "fork"
-device = torch.device("cpu")
-env = PiPulseEnv(device=device, n_target=1)
-check_env_specs(env=env)

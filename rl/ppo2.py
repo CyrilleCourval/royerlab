@@ -1,5 +1,8 @@
 from collections import defaultdict
 
+import os
+import json
+
 import matplotlib.pyplot as plt
 import torch
 from tensordict.nn import TensorDictModule, TensorDictSequential
@@ -34,24 +37,22 @@ import multiprocessing
 import time
 import numpy as np
 
-from fock_prep_env import env as base_env
+from fock_prep_env import FockPrepEnv
 
+is_fork = multiprocessing.get_start_method() == "fork"
+device = torch.device("cpu")
+base_env = FockPrepEnv(device=device, n_target=4)
 """
 Define hyperparameters
 """
-is_fork = multiprocessing.get_start_method() == "fork"
-device = torch.device("cpu")
-num_cells = 128  # number of cells in each layer i.e. output dim.
-lr = 5e-4
+num_cells = 256  # number of cells in each layer i.e. output dim.
+lr = 1e-3
 max_grad_norm = 1.0
 critic_coeff = 0.5
 
 """
 Data collection parameters
 """
-writer = SummaryWriter(
-    f"logs/n{base_env.n_target}_{time.strftime('%Y-%m-%d_%Hh%M', time.localtime())}"
-)
 batch = 1000
 num_epochs = 4000  # optimization steps per batch of data collected
 total_frames = num_epochs * batch
@@ -65,7 +66,8 @@ clip_epsilon = (
 )
 gamma = 0.99
 lmbda = 0.95
-entropy_eps = 0.0
+entropy_eps = 5e-3
+
 
 # t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
 env = TransformedEnv(
@@ -77,6 +79,32 @@ env = TransformedEnv(
         InitTracker(),
     ),
 )
+"""
+Save parameters
+"""
+seed = int(torch.empty((), dtype=torch.int64).random_().item())
+run_dir = f"logs/n{base_env.n_target}_seed{seed}_{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}"
+
+os.makedirs(run_dir, exist_ok=True)
+
+config = {
+    "seed": seed,
+    "num_cells": num_cells,
+    "lr": lr,
+    "max_grad_norm": max_grad_norm,
+    "critic_coeff": critic_coeff,
+    "batch": batch,
+    "num_epochs": num_epochs,
+    "clip_epsilon": clip_epsilon,
+    "gamma": gamma,
+    "lmbda": lmbda,
+    "entropy_eps": entropy_eps,
+}
+with open(os.path.join(run_dir, "config.json"), "w") as f:
+    json.dump(config, f, indent=2)
+
+writer = SummaryWriter(run_dir)
+
 lstm_module = LSTMModule(
     input_size=env.observation_spec["observation"].shape[-1],
     hidden_size=num_cells,
@@ -90,7 +118,7 @@ actor_net = TensorDictModule(
         nn.Linear(num_cells, num_cells, device=device),
         nn.ReLU(),
         nn.Linear(num_cells, 2 * env.action_spec.shape[-1], device=device),
-        NormalParamExtractor(),
+        NormalParamExtractor(scale_mapping="biased_softplus_0.1"),
     ),
     in_keys=["lstm_out"],
     out_keys=["loc", "scale"],
@@ -110,7 +138,9 @@ policy_module = ProbabilisticActor(
 value_net = nn.Sequential(
     nn.Linear(env.observation_spec["observation"].shape[-1], num_cells, device=device),
     nn.ReLU(),
-    nn.Linear(num_cells, 1),
+    nn.Linear(num_cells, num_cells, device=device),
+    nn.ReLU(),
+    nn.Linear(num_cells, 1, device=device),
 )
 # nn.Sequential(
 #     nn.Linear(env.observation_spec["observation"].shape[-1], num_cells, device=device),
@@ -132,7 +162,7 @@ collector = SyncDataCollector(
     split_trajs=True,
     reset_at_each_iter=True,
     device=device,
-    # postproc=t.inv,
+    #    postproc=t.inv,
 )
 advantage_module = GAE(
     gamma=gamma,
@@ -191,6 +221,7 @@ for i, tensordict_data in enumerate(collector):
 
     # post_steps_log
     train_reward = tensordict_data["next", "reward"][:, -1, 0].float().mean().item()
+    train_fidelity = (train_reward + 1) / 2
     print(
         f"iter {i} | reward: {train_reward:.4f} | advantage_mean: {adv_mean:.4f} | advantage_std: {adv_std:.4f} | scale_mean: {td["scale"].mean().item():.4f}"
     )
@@ -207,14 +238,14 @@ for i, tensordict_data in enumerate(collector):
     writer.add_scalar("policy/scale_mean", policy_params_per_epoch[-1][1], i)
     writer.add_scalar("train/lr", lr_val, i)
     writer.add_scalar("loss/entropy", loss_vals["loss_entropy"].item(), i)
-    # scheduler.step()
+    scheduler.step()
 
 writer.flush()
 writer.close()
 
 plt.figure(figsize=(10, 10))
 plt.plot(logs["reward"])
-plt.title("training rewards (average)")
+plt.title("rewards (average)")
 plt.savefig("results.pdf")
 plt.show()
 
