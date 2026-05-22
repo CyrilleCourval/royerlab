@@ -7,22 +7,24 @@ def roots_hermite(n):
     return roots
 
 
-def sgn_hermite(x, roots):
+def sgn_hermite(x, roots, atol=1e-14):
+    if np.any(np.isclose(roots, x, rtol=0, atol=atol)):
+        return 0.0
     roots_count = 0
     for r in roots:
-        if np.isclose(r, x):
-            return 0.0
-        elif r < x:
+        if r < x:
             roots_count += 1
+
     if roots_count % 2 == 0:
-        sgn = +1.0
+        return +1.0
     else:
-        sgn = -1.0
-    return sgn
+        return -1.0
 
 
-def log_abs_hermite(x, n, roots):
-    return n * np.log(2.0) * np.sum(np.log(np.abs(x - roots)))
+def log_abs_hermite(x, n, roots, atol=1e-14):
+    if np.any(np.isclose(roots, x, rtol=0, atol=atol)):
+        return -np.inf
+    return n * np.log(2.0) + np.sum(np.log(np.abs(x - roots)))
 
 
 def gkp_coeff(n, j, beta, roots):
@@ -43,4 +45,9 @@ def gkp_coeff(n, j, beta, roots):
     return c_0
 
 
-print(gkp_coeff(10, 1, 1, 1))
+n = 1
+beta = 0.0
+roots = roots_hermite(n)
+
+for j in range(-3, 3):
+    print(j, gkp_coeff(n, j, beta, roots))
