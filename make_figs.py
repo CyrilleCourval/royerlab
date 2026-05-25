@@ -23,15 +23,13 @@ fig, ax = plt.subplots(figsize=(8, 4))
 
 for i, df in enumerate([df1, df2, df3, df4, df5, df6], start=1):
     tag_df = df[df["tag"] == tag]
-    y = (tag_df["value"].values + 1) / 2
-    ax.plot(tag_df["step"].values, y, label=f"n_target={i}")
+    y = 1 - (tag_df["value"].values + 1) / 2
+    ax.semilogy(tag_df["step"].values, y, label=f"n_target={i}")
 
-ax.set_yticks([0, 1 / 3, 2 / 3, 0.999])
-ax.set_yticklabels(["0", "0.9", "0.99", "0.999"])
-ax.set_ylim(0, 1.1)
 
 ax.set_xlabel("epoch")
-ax.set_ylabel("fidelity")
+ax.set_ylabel("infidelity")
 plt.grid(True)
 ax.legend()
+plt.savefig("infidelity.pdf")
 plt.show()
