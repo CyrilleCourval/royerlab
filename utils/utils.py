@@ -3,6 +3,8 @@ import numpy as np
 
 
 def roots_hermite(n):
+    if n == 0:
+        return np.array([])
     roots, _ = ss.roots_hermite(n)
     return roots
 
@@ -27,27 +29,33 @@ def log_abs_hermite(x, n, roots, atol=1e-14):
     return n * np.log(2.0) + np.sum(np.log(np.abs(x - roots)))
 
 
-def gkp_coeff(n, j, beta, roots):
+def gkp_coeff(n, j_min, j_max, beta, roots):
+    j = np.arange(j_min, j_max + 1)
     x = 2.0 * j * np.sqrt(np.pi)
-    sgn = sgn_hermite(x, roots)
-    if sgn == 0.0:
-        return 0.0
-    logabs = log_abs_hermite(x, n, roots)
-    c_0 = (
+    sgn = np.array([sgn_hermite(xi, roots) for xi in x])
+    logabs = np.array([log_abs_hermite(xi, n, roots) for xi in x])
+
+    c0_n = np.where(
+        sgn == 0.0,
+        0.0,
         np.exp(-2.0 * np.pi * j**2)
         * sgn
         * np.exp(
             beta * n
             + logabs
             - 0.5 * (n * np.log(2.0) + ss.loggamma(n + 1.0) + 0.5 * np.log(np.pi))
-        )
+        ),
     )
-    return c_0
+    return np.sum(c0_n)
 
 
-n = 1
-beta = 0.0
-roots = roots_hermite(n)
+def gkp_coeffs_n(n_max, j_min, j_max, beta):
+    return np.array(
+        [gkp_coeff(n, j_min, j_max, beta, roots_hermite(n)) for n in range(n_max + 1)]
+    )
 
-for j in range(-3, 3):
-    print(j, gkp_coeff(n, j, beta, roots))
+
+n = 4
+beta = 1
+
+print(gkp_coeffs_n(n, -3, 3, beta))
