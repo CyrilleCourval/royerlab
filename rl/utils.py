@@ -13,7 +13,7 @@ def sgn_hermite(x, roots, atol=1e-14):
     return sgn
 
 
-def gkp_coeff(n, j_max, beta):
+def gkp_coeff_0(n, j_max, beta):
     j = np.arange(-j_max, j_max + 1)
     x = 2.0 * j * np.sqrt(np.pi)
     roots = roots_hermite(n)
@@ -33,11 +33,29 @@ def gkp_coeff(n, j_max, beta):
     return np.sum(c0_n)
 
 
-def gkp_coeffs_n(n_max, j_max, beta):
-    return np.array([gkp_coeff(n, j_max, beta) for n in range(n_max + 1)])
+def gkp_coeff_1(n, j_max, beta):
+    j = np.arange(-j_max, j_max + 1)
+    x = (2.0 * j + 1.0) * np.sqrt(np.pi)
+    roots = roots_hermite(n)
+    sgn = sgn_hermite(x[:, None], roots)
+    logabs = n * np.log(2.0) + np.log(np.abs(x[:, None] - roots)).sum(-1)
+
+    c1_n = (
+        np.exp(-2.0 * np.pi * j**2)
+        * sgn
+        * np.exp(
+            beta * n
+            + logabs
+            - 0.5 * (n * np.log(2.0) + ss.loggamma(n + 1.0) + 0.5 * np.log(np.pi))
+        )
+    )
+
+    return np.sum(c1_n)
 
 
-n = 4
-beta = 1
+def gkp_coeffs_n_0(n_max, j_max, beta):
+    return np.array([gkp_coeff_0(n, j_max, beta) for n in range(n_max + 1)])
 
-print(gkp_coeffs_n(n, 3, beta))
+
+def gkp_coeffs_n_1(n_max, j_max, beta):
+    return np.array([gkp_coeff_1(n, j_max, beta) for n in range(n_max + 1)])
