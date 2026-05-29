@@ -8,17 +8,15 @@ from torchrl.envs import (
 from torchrl.envs.utils import check_env_specs
 from utils import gkp_coeffs_n_0, gkp_coeffs_n_1
 
-"""
-Goal : Minimize e_m = (p(0|1)+p(1|0))/2
-p(j|1) = Tr[|j><j|\otimes I U(|0><0|\otimes|0_L><0_L|)U^\dag]
-U is the transform to optimize
+# Goal : Minimize e_m = (p(0|1)+p(1|0))/2
+# p(j|1) = Tr[|j><j|\otimes I U(|0><0|\otimes|0_L><0_L|)U^\dag]
+# U is the transform to optimize
 
-U = [ctrl_qubit displacement_osc Rotation_qubit] N times
-Rotation in xy plane 
+# U = [ctrl_qubit displacement_osc Rotation_qubit] N times
+# Rotation in xy plane
 
-Ctrl D(beta) can be written as 
-D(beta/2)*[|0><0|+|1><1|\otimes D(-beta/2)]
-"""
+# Ctrl D(beta) can be written as
+# D(beta/2)*[|0><0|+|1><1|\otimes D(-beta/2)]
 
 
 class GKP_Env(EnvBase):
@@ -51,11 +49,11 @@ class GKP_Env(EnvBase):
         self.P0[0, 0] = 1.0
         self.P1[1, 1] = 1.0
 
-        self.coeffs0 = gkp_coeffs_n_0(
-            self.N, j_max=j_max, beta=beta, dtype=torch.complex128, device=self.device
+        self.coeffs0 = torch.as_tensor(
+            gkp_coeffs_n_0(self.N - 1, j_max=j_max, beta=beta)
         )
-        self.coeffs1 = gkp_coeffs_n_1(
-            self.N, j_max=j_max, beta=beta, dtype=torch.complex128, device=self.device
+        self.coeffs1 = torch.as_tensor(
+            gkp_coeffs_n_1(self.N - 1, j_max=j_max, beta=beta)
         )
 
         self.obs_update = torch.zeros(2, dtype=torch.float32, device=self.device)
@@ -69,8 +67,11 @@ class GKP_Env(EnvBase):
             2, dtype=torch.complex128, device=self.device
         )
         self.qubit_state_reset[0] = 1.0 + 0.0j
-        self.osc_state_reset0 = self.coeffs0[:, None]  # [N, 1]
-        self.osc_state_reset1 = self.coeffs1[:, None]  # [N, 1]
+        self.osc_state_reset0 = self.coeffs0.to(self.device)  # [N]
+        self.osc_state_reset1 = self.coeffs1.to(self.device)  # [N]
+        self.P0J = torch.kron(self.I_osc, self.P0)  # [2N, 2N]
+        self.P1J = torch.kron(self.I_osc, self.P1)  # [2N, 2N]
+        self.I_osc_qubit = torch.kron(self.I_osc, self.I_qubit)  # [2N, 2N]
 
     def _make_spec(self):
         self.observation_spec = Composite(
@@ -82,13 +83,21 @@ class GKP_Env(EnvBase):
     def _reset(self, tensordict):
         batch = tensordict.batch_size if tensordict is not None else self.batch_size
         self.psi0 = torch.broadcast_to(
-            torch.kron(self.osc_state_reset0.clone(), self.qubit_state_reset.clone()),
+            torch.kron(self.osc_state_reset0.clone(), self.qubit_state_reset.clone())[
+                ..., None
+            ],
             (*batch, 2 * self.N, 1),
-        ).clone()
+        ).clone()  # [2N,1]
+        self.psi0 /= torch.linalg.norm(self.psi0)
         self.psi1 = torch.broadcast_to(
-            torch.kron(self.osc_state_reset1.clone(), self.qubit_state_reset.clone()),
+            torch.kron(self.osc_state_reset1.clone(), self.qubit_state_reset.clone())[
+                ..., None
+            ],
             (*batch, 2 * self.N, 1),
-        ).clone()
+        ).clone()  # [2N,1]
+        self.psi1 /= torch.linalg.norm(self.psi1)
+        self.rho_in0 = self.psi0 @ self.psi0.conj().mT  # [*batch, 2*N, 2*N]
+        self.rho_in1 = self.psi1 @ self.psi1.conj().mT  # [*batch, 2*N, 2*N]
         self.t = 0
         self.obs = torch.broadcast_to(self.obs_reset, (*batch, self.T + 1)).clone()
 
@@ -146,19 +155,51 @@ class GKP_Env(EnvBase):
 
         U = ctrl_D @ rot  # [*batch, 2*N, 2*N]
 
-        rho_in0 = self.psi0 @ self.psi0.conj().mT
-        rho_out0 = U @ rho_in0 @ U.conj().mT
-        rho_in1 = self.psi1 @ self.psi1.conj().mT
-        rho_out1 = U @ rho_in1 @ U.conj().mT
+        rho_out0 = U @ self.rho_in0 @ U.conj().mT
+        rho_out1 = U @ self.rho_in1 @ U.conj().mT
+
+        self.rho_in0 = rho_out0  # update rho for next step
+        self.rho_in1 = rho_out1
 
         self.obs[..., self.t : self.t + 2] = self.obs_update
         self.t += 1
 
         # p(j|1) = Tr[|j><j|\otimes I U(|0><0|\otimes|0_L><0_L|)U^\dag]
-
-        p01 = torch.trace(torch.kron(self.I_osc, self.P1) @ rho_out0)
+        if self.t == self.T:
+            p01 = (
+                torch.diagonal(self.P0J @ rho_out1, dim1=-2, dim2=-1)
+                .sum(-1, keepdim=True)
+                .real
+            )
+            p10 = (
+                torch.diagonal(self.P1J @ rho_out0, dim1=-2, dim2=-1)
+                .sum(-1, keepdim=True)
+                .real
+            )
+            e_m = 0.5 * (p01 + p10)
+            reward = -e_m.to(torch.float32)
+        else:
+            reward = torch.zeros((*batch, 1), dtype=torch.float32, device=self.device)
+        done = self.obs[..., -1:].bool()
+        out = TensorDict(
+            {
+                "observation": (
+                    torch.broadcast_to(self.obs, (*batch, self.T + 1))
+                ).clone(),  # [batch, T]
+                "reward": reward,
+                "done": torch.broadcast_to(done, (*batch, 1)),
+                "terminated": torch.broadcast_to(done, (*batch, 1)),
+            },
+            batch_size=batch,
+            device=self.device,
+        )
+        return out
 
     def _set_seed(self, seed: int | None) -> None:
         if seed is not None:
             torch.manual_seed(seed)
         self.seed = seed
+
+
+env = GKP_Env()
+check_env_specs(env)

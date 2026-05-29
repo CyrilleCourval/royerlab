@@ -45,7 +45,8 @@ device = (
     if torch.cuda.is_available() and not is_fork
     else torch.device("cpu")
 )
-base_env = GKP_Env(device=device)
+base_env = GKP_Env(device=device, N=20, T=5, j_max=3, beta=1)
+
 """
 Define hyperparameters
 """
@@ -87,7 +88,7 @@ env = TransformedEnv(
 Save parameters
 """
 seed = int(torch.empty((), dtype=torch.int64).random_().item())
-run_dir = f"logs/n{base_env.n_target}_seed{seed}_{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}"
+run_dir = f"logs/gkp/seed{seed}_{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}"
 
 os.makedirs(run_dir, exist_ok=True)
 
