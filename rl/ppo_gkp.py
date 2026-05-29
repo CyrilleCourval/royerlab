@@ -45,7 +45,7 @@ device = (
     if torch.cuda.is_available() and not is_fork
     else torch.device("cpu")
 )
-base_env = GKP_Env(device=device, N=20, T=5, j_max=3, beta=1)
+base_env = GKP_Env(device=device, N=20, T=10, j_max=4, beta=2)
 
 """
 Define hyperparameters
@@ -53,13 +53,13 @@ Define hyperparameters
 num_cells = 256  # number of cells in each layer i.e. output dim.
 lr = 5e-4
 max_grad_norm = 1.0
-critic_coeff = 0.05  # decrease with n_target
+critic_coeff = 0.5
 
 """
 Data collection parameters
 """
-batch = 1000
-num_epochs = 4000  # optimization steps per batch of data collected
+batch = 100
+num_epochs = 500  # optimization steps per batch of data collected
 total_frames = num_epochs * batch
 
 """
@@ -74,12 +74,10 @@ lmbda = 0.95
 entropy_eps = 0.01  # increase whith n_target
 
 
-# t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
+t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
 env = TransformedEnv(
     base_env,
     Compose(
-        # DoubleToFloat(),
-        # StepCounter(max_steps=5),  # T = 5
         BatchSizeTransform(batch_size=[batch]),
         InitTracker(),
     ),
@@ -161,13 +159,13 @@ value_module = ValueOperator(
 collector = SyncDataCollector(
     env,
     policy_module,
-    frames_per_batch=batch * 5,
-    max_frames_per_traj=5,
-    total_frames=total_frames * 5,
+    frames_per_batch=batch * 10,
+    max_frames_per_traj=10,
+    total_frames=total_frames * 10,
     split_trajs=True,
     reset_at_each_iter=True,
     device=device,
-    #    postproc=t.inv,
+    postproc=t.inv,
 )
 advantage_module = GAE(
     gamma=gamma,

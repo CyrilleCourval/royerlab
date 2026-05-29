@@ -165,21 +165,18 @@ class GKP_Env(EnvBase):
         self.t += 1
 
         # p(j|1) = Tr[|j><j|\otimes I U(|0><0|\otimes|0_L><0_L|)U^\dag]
-        if self.t == self.T:
-            p01 = (
-                torch.diagonal(self.P0J @ rho_out1, dim1=-2, dim2=-1)
-                .sum(-1, keepdim=True)
-                .real
-            )
-            p10 = (
-                torch.diagonal(self.P1J @ rho_out0, dim1=-2, dim2=-1)
-                .sum(-1, keepdim=True)
-                .real
-            )
-            e_m = 0.5 * (p01 + p10)
-            reward = -e_m.to(torch.float32)
-        else:
-            reward = torch.zeros((*batch, 1), dtype=torch.float32, device=self.device)
+        p01 = (
+            torch.diagonal(self.P0J @ rho_out1, dim1=-2, dim2=-1)
+            .sum(-1, keepdim=True)
+            .real
+        )
+        p10 = (
+            torch.diagonal(self.P1J @ rho_out0, dim1=-2, dim2=-1)
+            .sum(-1, keepdim=True)
+            .real
+        )
+        e_m = p01 + p10
+        reward = -e_m.to(torch.float32)
         done = self.obs[..., -1:].bool()
         out = TensorDict(
             {
