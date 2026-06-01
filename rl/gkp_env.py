@@ -50,10 +50,10 @@ class GKP_Env(EnvBase):
         self.P1[1, 1] = 1.0
 
         self.coeffs0 = torch.as_tensor(
-            gkp_coeffs_n_0(self.N - 1, j_max=j_max, beta=beta)
+            gkp_coeffs_n_0(self.N - 1, j_max=j_max, beta=beta), dtype=torch.complex128
         )
         self.coeffs1 = torch.as_tensor(
-            gkp_coeffs_n_1(self.N - 1, j_max=j_max, beta=beta)
+            gkp_coeffs_n_1(self.N - 1, j_max=j_max, beta=beta), dtype=torch.complex128
         )
 
         self.obs_update = torch.zeros(2, dtype=torch.float32, device=self.device)
@@ -67,10 +67,22 @@ class GKP_Env(EnvBase):
             2, dtype=torch.complex128, device=self.device
         )
         self.qubit_state_reset[0] = 1.0 + 0.0j
-        self.osc_state_reset0 = self.coeffs0.to(self.device)  # [N]
-        self.osc_state_reset1 = self.coeffs1.to(self.device)  # [N]
-        self.P0J = torch.kron(self.I_osc, self.P0)  # [2N, 2N]
-        self.P1J = torch.kron(self.I_osc, self.P1)  # [2N, 2N]
+        osc_state_reset0 = self.coeffs0.to(self.device)  # [N]
+        osc_state_reset0 /= torch.linalg.norm(osc_state_reset0, keepdim=True)
+        osc_state_reset1 = self.coeffs1.to(self.device)  # [N]
+        osc_state_reset1 /= torch.linalg.norm(osc_state_reset1, keepdim=True)
+        psi0 = torch.kron(osc_state_reset0, self.qubit_state_reset)[..., None]
+        psi1 = torch.kron(osc_state_reset1, self.qubit_state_reset)[..., None]
+        self.rho0_reset = psi0 @ psi0.conj().mT
+        self.rho1_reset = psi1 @ psi1.conj().mT
+        self.P0_q = torch.kron(self.I_osc, self.P0)  # [2N, 2N]
+        self.P1_q = torch.kron(self.I_osc, self.P1)  # [2N, 2N]
+        self.P0_o = torch.kron(
+            osc_state_reset0[..., None] @ osc_state_reset0[..., None].mT, self.I_qubit
+        )  # [2N, 2N]
+        self.P1_o = torch.kron(
+            osc_state_reset1[..., None] @ osc_state_reset1[..., None].mT, self.I_qubit
+        )  # [2N, 2N]
         self.I_osc_qubit = torch.kron(self.I_osc, self.I_qubit)  # [2N, 2N]
 
     def _make_spec(self):
@@ -82,27 +94,19 @@ class GKP_Env(EnvBase):
 
     def _reset(self, tensordict):
         batch = tensordict.batch_size if tensordict is not None else self.batch_size
-        self.psi0 = torch.broadcast_to(
-            torch.kron(self.osc_state_reset0.clone(), self.qubit_state_reset.clone())[
-                ..., None
-            ],
-            (*batch, 2 * self.N, 1),
-        ).clone()  # [2N,1]
-        self.psi0 /= torch.linalg.norm(self.psi0)
-        self.psi1 = torch.broadcast_to(
-            torch.kron(self.osc_state_reset1.clone(), self.qubit_state_reset.clone())[
-                ..., None
-            ],
-            (*batch, 2 * self.N, 1),
-        ).clone()  # [2N,1]
-        self.psi1 /= torch.linalg.norm(self.psi1)
-        self.rho_in0 = self.psi0 @ self.psi0.conj().mT  # [*batch, 2*N, 2*N]
-        self.rho_in1 = self.psi1 @ self.psi1.conj().mT  # [*batch, 2*N, 2*N]
+        self.rho_in0 = torch.broadcast_to(
+            self.rho0_reset, (*batch, 2 * self.N, 2 * self.N)
+        ).clone()  # [*batch, 2*N, 2*N]
+        self.rho_in1 = torch.broadcast_to(
+            self.rho1_reset, (*batch, 2 * self.N, 2 * self.N)
+        ).clone()  # [*batch, 2*N, 2*N]
         self.t = 0
         self.obs = torch.broadcast_to(self.obs_reset, (*batch, self.T + 1)).clone()
 
         return TensorDict(
-            {"observation": self.obs.clone()},  # [batch, T]
+            {
+                "observation": self.obs.clone(),
+            },  # [batch, T]
             batch_size=batch,
             device=self.device,
         )
@@ -110,6 +114,7 @@ class GKP_Env(EnvBase):
     def _step(self, tensordict):
         batch = tensordict.batch_size
         action = tensordict["action"]  # [*batch, 4]
+        # action = torch.zeros_like(action)
 
         theta = torch.tanh(action[..., 0]) * torch.pi  # [*batch]
         phi = torch.tanh(action[..., 1]) * torch.pi  # [*batch]
@@ -136,12 +141,8 @@ class GKP_Env(EnvBase):
             torch.exp(-1j * 2**0.5 * beta_re / 2 * self.lambda_p) * self.I_osc
         )  # [*batch, N, N]
 
-        M1_neg = (
-            torch.exp(1j * 2**0.5 * -beta_im / 2 * self.lambda_x) * self.I_osc
-        )  # [*batch, N, N]
-        M2_neg = (
-            torch.exp(-1j * 2**0.5 * -beta_re / 2 * self.lambda_p) * self.I_osc
-        )  # [*batch, N, N]
+        M1_neg = M1.conj().mT  # [*batch, N, N]
+        M2_neg = M2.conj().mT
 
         D_beta = self.Ux @ M1 @ self.U_dagxUp @ M2 @ self.Up.conj().mT  # [*batch, N, N]
         D_beta_neg = (
@@ -165,27 +166,18 @@ class GKP_Env(EnvBase):
         self.t += 1
 
         # p(j|1) = Tr[|j><j|\otimes I U(|0><0|\otimes|0_L><0_L|)U^\dag]
-        p01 = (
-            torch.diagonal(self.P0J @ rho_out1, dim1=-2, dim2=-1)
-            .sum(-1, keepdim=True)
-            .real
-        )
-        p10 = (
-            torch.diagonal(self.P1J @ rho_out0, dim1=-2, dim2=-1)
-            .sum(-1, keepdim=True)
-            .real
-        )
-        e_m = p01 + p10
-        reward = -e_m.to(torch.float32)
-        done = self.obs[..., -1:].bool()
+        idx = torch.arange(0, 2 * self.N)
+        p00 = (self.P0_o @ rho_out0)[..., idx, idx].sum(-1, keepdim=True).real  # trace
+        p11 = (self.P1_o @ rho_out1)[..., idx, idx].sum(-1, keepdim=True).real  # trace
+        correct = p00 + p11
+        done = self.obs[..., -1:].bool().repeat(*batch, 1)
+        reward = (correct * done.float()).to(torch.float32)
         out = TensorDict(
             {
-                "observation": (
-                    torch.broadcast_to(self.obs, (*batch, self.T + 1))
-                ).clone(),  # [batch, T]
+                "observation": self.obs.repeat(*batch, 1),  # [batch, T + 1]
                 "reward": reward,
-                "done": torch.broadcast_to(done, (*batch, 1)),
-                "terminated": torch.broadcast_to(done, (*batch, 1)),
+                "done": done,
+                "terminated": done,
             },
             batch_size=batch,
             device=self.device,

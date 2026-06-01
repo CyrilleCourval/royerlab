@@ -45,21 +45,21 @@ device = (
     if torch.cuda.is_available() and not is_fork
     else torch.device("cpu")
 )
-base_env = GKP_Env(device=device, N=20, T=10, j_max=4, beta=2)
+base_env = GKP_Env(device=device, N=30, T=15, j_max=4, beta=1)
 
 """
 Define hyperparameters
 """
 num_cells = 256  # number of cells in each layer i.e. output dim.
-lr = 5e-4
-max_grad_norm = 1.0
-critic_coeff = 0.5
+lr = 1e-3
+max_grad_norm = 0.1
+critic_coeff = 0.2
 
 """
 Data collection parameters
 """
-batch = 100
-num_epochs = 500  # optimization steps per batch of data collected
+batch = 200
+num_epochs = 1000  # optimization steps per batch of data collected
 total_frames = num_epochs * batch
 
 """
@@ -71,7 +71,7 @@ clip_epsilon = (
 )
 gamma = 0.99
 lmbda = 0.95
-entropy_eps = 0.01  # increase whith n_target
+entropy_eps = 0.001
 
 
 t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
@@ -159,11 +159,11 @@ value_module = ValueOperator(
 collector = SyncDataCollector(
     env,
     policy_module,
-    frames_per_batch=batch * 10,
-    max_frames_per_traj=10,
-    total_frames=total_frames * 10,
+    frames_per_batch=batch * base_env.T,
+    max_frames_per_traj=base_env.T,
+    total_frames=total_frames * base_env.T,
     split_trajs=True,
-    reset_at_each_iter=True,
+    reset_at_each_iter=False,
     device=device,
     postproc=t.inv,
 )
@@ -216,7 +216,11 @@ for i, tensordict_data in enumerate(collector):
     data_view = tensordict_data.reshape(-1)
 
     loss_vals = loss_module(data_view.to(device))
-    loss_value = loss_vals["loss_objective"] + loss_vals["loss_critic"]
+    loss_value = (
+        loss_vals["loss_objective"]
+        + loss_vals["loss_critic"]
+        + loss_vals["loss_entropy"]
+    )
     loss_value.backward()
     torch.nn.utils.clip_grad_norm_(loss_module.parameters(), max_grad_norm)
     optim.step()
@@ -224,7 +228,6 @@ for i, tensordict_data in enumerate(collector):
 
     # post_steps_log
     train_reward = tensordict_data["next", "reward"][:, -1, 0].float().mean().item()
-    train_fidelity = (train_reward + 1) / 2
     print(
         f"iter {i} | reward: {train_reward:.4f} | advantage_mean: {adv_mean:.4f} | advantage_std: {adv_std:.4f} | scale_mean: {td["scale"].mean().item():.4f}"
     )
@@ -241,7 +244,7 @@ for i, tensordict_data in enumerate(collector):
     writer.add_scalar("policy/scale_mean", policy_params_per_epoch[-1][1], i)
     writer.add_scalar("train/lr", lr_val, i)
     writer.add_scalar("loss/entropy", loss_vals["loss_entropy"].item(), i)
-    scheduler.step()
+    # scheduler.step()
 
 writer.flush()
 writer.close()
