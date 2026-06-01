@@ -10,21 +10,14 @@ from tensordict.nn.distributions import NormalParamExtractor
 from torch import nn
 
 from torchrl.collectors import SyncDataCollector
-from torchrl.data.replay_buffers import ReplayBuffer
-from torchrl.data.replay_buffers.samplers import SamplerWithoutReplacement
-from torchrl.data.replay_buffers.storages import LazyTensorStorage
 from torchrl.envs import (
     Compose,
-    DoubleToFloat,
-    StepCounter,
     TransformedEnv,
     InitTracker,
-    TensorDictPrimer,
     BatchSizeTransform,
     Reward2GoTransform,
 )
 from torch.utils.tensorboard import SummaryWriter
-from torchrl.envs.utils import check_env_specs, ExplorationType, set_exploration_type
 from torchrl.modules import (
     ProbabilisticActor,
     ValueOperator,
@@ -58,14 +51,13 @@ critic_coeff = 0.2
 """
 Data collection parameters
 """
-batch = 200
-num_epochs = 1000  # optimization steps per batch of data collected
+batch = 100
+num_epochs = 500  # optimization steps per batch of data collected
 total_frames = num_epochs * batch
 
 """
 PPO parameters
 """
-sub_batch_size = batch  # cardinality of the sub-samples gathered from the current data in the inner loop
 clip_epsilon = (
     0.1  # clip value for PPO loss: see the equation in the intro for more context.
 )
@@ -145,12 +137,6 @@ value_net = nn.Sequential(
     nn.ReLU(),
     nn.Linear(num_cells, 1, device=device),
 )
-# nn.Sequential(
-#     nn.Linear(env.observation_spec["observation"].shape[-1], num_cells, device=device),
-#     nn.ReLU(),
-#     nn.Linear(num_cells, 1, device=device),
-# )
-
 value_module = ValueOperator(
     module=value_net,
     in_keys=["observation"],
@@ -174,7 +160,6 @@ advantage_module = GAE(
     average_gae=False,
     device=device,
 )
-# advantage_module.set_keys(reward="reward_to_go")
 loss_module = ClipPPOLoss(
     actor_network=policy_module,
     critic_network=value_module,
@@ -193,10 +178,6 @@ scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
     optim, total_frames // batch, 0.0
 )
 logs = defaultdict(list)
-eval_str = ""
-
-actions_per_epoch = []
-policy_params_per_epoch = []
 A_t = []
 # iterate over the collector until it reaches the total number of frames it was
 # designed to collect:
@@ -208,10 +189,7 @@ for i, tensordict_data in enumerate(collector):
     adv_mean = tensordict_data["advantage"].mean().item()
     adv_std = tensordict_data["advantage"].std().item()
 
-    # pre_steps_log: save actions and policy params for plotting
-    actions_per_epoch.append(tensordict_data["action"].cpu())
     td = policy_module(env.reset())
-    policy_params_per_epoch.append((td["loc"].mean().item(), td["scale"].mean().item()))
 
     data_view = tensordict_data.reshape(-1)
 
@@ -240,8 +218,8 @@ for i, tensordict_data in enumerate(collector):
     writer.add_scalar("loss/total", loss_value.item(), i)
     writer.add_scalar("loss/objective", loss_vals["loss_objective"].item(), i)
     writer.add_scalar("loss/critic", loss_vals["loss_critic"].item(), i)
-    writer.add_scalar("policy/loc_mean", policy_params_per_epoch[-1][0], i)
-    writer.add_scalar("policy/scale_mean", policy_params_per_epoch[-1][1], i)
+    writer.add_scalar("policy/loc_mean", td["loc"].mean().item(), i)
+    writer.add_scalar("policy/scale_mean", td["scale"].mean().item(), i)
     writer.add_scalar("train/lr", lr_val, i)
     writer.add_scalar("loss/entropy", loss_vals["loss_entropy"].item(), i)
     # scheduler.step()
