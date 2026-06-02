@@ -31,6 +31,8 @@ class GKP_Env(EnvBase):
     def gen_params(self, N, T, j_max, beta) -> TensorDictBase:
         self.N = N
         self.T = T
+        self.j_max = j_max
+        self.beta = beta
 
         idx_for_a = torch.arange(1, self.N, device=self.device).float()
         a = torch.diag(torch.sqrt(idx_for_a), 1).to(torch.complex128)
@@ -76,6 +78,9 @@ class GKP_Env(EnvBase):
 
         osc_state_reset0 = self.coeffs0 / torch.linalg.norm(self.coeffs0, keepdim=True)
         osc_state_reset1 = self.coeffs1 / torch.linalg.norm(self.coeffs1, keepdim=True)
+
+        fid = torch.abs(torch.inner(osc_state_reset0.conj(), osc_state_reset1)) ** 2
+        self.helstrom_success = 1 - 0.5 * (1 - torch.sqrt(1 - fid))
 
         psi0 = torch.kron(osc_state_reset0, self.qubit_state_reset)[
             ..., None
@@ -160,9 +165,9 @@ class GKP_Env(EnvBase):
         self.obs[..., self.t : self.t + 2] = self.obs_update
         self.t += 1
 
-        p00 = (self.P0_o @ rho_out0)[..., self.idx, self.idx].sum(-1, keepdim=True).real
-        p11 = (self.P1_o @ rho_out1)[..., self.idx, self.idx].sum(-1, keepdim=True).real
-        correct = p00 + p11
+        p00 = (self.Pg_q @ rho_out0)[..., self.idx, self.idx].sum(-1, keepdim=True).real
+        p11 = (self.Pe_q @ rho_out1)[..., self.idx, self.idx].sum(-1, keepdim=True).real
+        correct = 0.5 * (p00 + p11)
 
         done = self.obs[..., -1:].bool().repeat(*batch, 1)
         reward = (correct * done.float()).to(torch.float32)

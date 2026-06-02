@@ -38,7 +38,7 @@ device = (
     if torch.cuda.is_available() and not is_fork
     else torch.device("cpu")
 )
-base_env = GKP_Env(device=device, N=20, T=10, j_max=4, beta=1)
+base_env = GKP_Env(device=device, N=20, T=10, j_max=6, beta=9)
 
 """
 Define hyperparameters
@@ -51,7 +51,7 @@ critic_coeff = 0.2
 """
 Data collection parameters
 """
-batch = 100
+batch = 200
 num_epochs = 1000  # optimization steps per batch of data collected
 total_frames = num_epochs * batch
 
@@ -94,6 +94,10 @@ config = {
     "gamma": gamma,
     "lmbda": lmbda,
     "entropy_eps": entropy_eps,
+    "N": base_env.N,
+    "T": base_env.T,
+    "j_max": base_env.j_max,
+    "beta": base_env.beta,
 }
 with open(os.path.join(run_dir, "config.json"), "w") as f:
     json.dump(config, f, indent=2)
@@ -172,7 +176,6 @@ loss_module = ClipPPOLoss(
     normalize_advantage=True,
 )
 
-
 optim = torch.optim.Adam(loss_module.parameters(), lr)
 scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
     optim, total_frames // batch, 0.0
@@ -228,8 +231,14 @@ writer.flush()
 writer.close()
 
 plt.figure(figsize=(10, 10))
-plt.plot(logs["reward"])
+plt.plot(logs["reward"], label=f"max={np.max(logs["reward"]):.4f}")
+plt.axhline(
+    base_env.helstrom_success.item(),
+    label=f"helstrom bound={base_env.helstrom_success.item():.4f}",
+    color="green",
+)
 plt.title("rewards (average)")
+plt.legend()
 plt.savefig("results.pdf")
 plt.show()
 
