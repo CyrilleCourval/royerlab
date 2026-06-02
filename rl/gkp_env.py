@@ -90,6 +90,8 @@ class GKP_Env(EnvBase):
         proj1_osc = osc_state_reset1[..., None] @ osc_state_reset1[..., None].mT
         self.P0_o = torch.kron(proj0_osc, self.I_qubit)  # [2N, 2N]
         self.P1_o = torch.kron(proj1_osc, self.I_qubit)  # [2N, 2N]
+        self.Pg_q = torch.kron(self.I_osc, self.P0)  # I_osc \otimes |g><g|
+        self.Pe_q = torch.kron(self.I_osc, self.P1)  # I_osc \otimes |e><e|
 
     def _make_spec(self):
         self.observation_spec = Composite(
@@ -118,6 +120,7 @@ class GKP_Env(EnvBase):
     def _step(self, tensordict):
         batch = tensordict.batch_size
         action = tensordict["action"]  # [*batch, 4]
+        # action = torch.zeros_like(action)
 
         theta = torch.tanh(action[..., 0]) * torch.pi
         phi = torch.tanh(action[..., 1]) * torch.pi
@@ -157,7 +160,6 @@ class GKP_Env(EnvBase):
         self.obs[..., self.t : self.t + 2] = self.obs_update
         self.t += 1
 
-        self.idx = torch.arange(0, 2 * self.N, device=self.device)
         p00 = (self.P0_o @ rho_out0)[..., self.idx, self.idx].sum(-1, keepdim=True).real
         p11 = (self.P1_o @ rho_out1)[..., self.idx, self.idx].sum(-1, keepdim=True).real
         correct = p00 + p11

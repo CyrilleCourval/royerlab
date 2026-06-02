@@ -38,7 +38,7 @@ device = (
     if torch.cuda.is_available() and not is_fork
     else torch.device("cpu")
 )
-base_env = GKP_Env(device=device, N=30, T=15, j_max=4, beta=1)
+base_env = GKP_Env(device=device, N=20, T=10, j_max=4, beta=1)
 
 """
 Define hyperparameters
@@ -52,7 +52,7 @@ critic_coeff = 0.2
 Data collection parameters
 """
 batch = 100
-num_epochs = 500  # optimization steps per batch of data collected
+num_epochs = 1000  # optimization steps per batch of data collected
 total_frames = num_epochs * batch
 
 """
@@ -242,3 +242,5 @@ print("A_t_mean:", A_t_mean)
 plt.plot(range(len(A_t_mean)), A_t_mean)
 plt.savefig("A_t_vs_step.pdf")
 plt.show()
+
+# rajouter helstrom bound dans graphiques
