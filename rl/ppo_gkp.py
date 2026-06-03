@@ -40,7 +40,7 @@ device = (
     else torch.device("cpu")
 )
 base_env = GKP_Env(
-    device=device, N=20, T=10, j_max=6, beta=9, channel_gamma=0.01, channel_l_max=8
+    device=device, N=20, T=10, j_max=6, beta=9, channel_gamma=0.0, channel_l_max=8
 )
 
 """
@@ -54,7 +54,7 @@ critic_coeff = 0.2
 """
 Data collection parameters
 """
-batch = 200
+batch = 100
 num_epochs = 800  # optimization steps per batch of data collected
 total_frames = num_epochs * batch
 
@@ -104,6 +104,7 @@ config = {
     "j_max": base_env.j_max,
     "beta": base_env.beta,
 }
+# sweep on beta
 with open(os.path.join(run_dir, "config.json"), "w") as f:
     json.dump(config, f, indent=2)
 

@@ -186,11 +186,8 @@ class GKP_Env(EnvBase):
         M1 = torch.exp(1j * 2**0.5 * beta_im / 2 * self.lambda_x) * self.I_osc
         M2 = torch.exp(-1j * 2**0.5 * beta_re / 2 * self.lambda_p) * self.I_osc
 
-        M1_neg = M1.conj().mT
-        M2_neg = M2.conj().mT
-
         D_beta = self.Ux @ M1 @ self.U_dagxUp @ M2 @ self.Up.conj().mT
-        D_beta_neg = self.Ux @ M1_neg @ self.U_dagxUp @ M2_neg @ self.Up.conj().mT
+        D_beta_neg = D_beta.conj().mT.contiguous()
 
         rot = torch.kron(self.I_osc, Rq)  # [*batch, 2N, 2N]
         ctrl_D = torch.kron(D_beta, self.I_qubit) @ (

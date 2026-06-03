@@ -59,3 +59,6 @@ def gkp_coeffs_n_0(n_max, j_max, beta):
 
 def gkp_coeffs_n_1(n_max, j_max, beta):
     return np.array([gkp_coeff_1(n, j_max, beta) for n in range(n_max + 1)])
+
+
+# find best j with beta=0

@@ -13,11 +13,11 @@ class PhotonLossChannel:
         self.kraus = []
         for l in range(l_max + 1):
             term = (
-                (gamma / ((1 - gamma) + 1e-8)) ** (l / 2)
+                (gamma / ((1 - gamma))) ** (l / 2)
                 / math.sqrt(math.factorial(l))
                 * (
                     torch.linalg.matrix_power(a, l)
-                    @ torch.matrix_exp(math.log((1 - gamma) + 1e-8) / 2 * n)
+                    @ torch.matrix_exp(math.log((1 - gamma)) / 2 * n)
                 )
             )
             self.kraus.append(torch.kron(term, I_qubit))
