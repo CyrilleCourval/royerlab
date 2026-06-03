@@ -5,6 +5,7 @@ from torchrl.data import Composite, Unbounded
 from torchrl.envs import EnvBase
 from torchrl.envs.utils import check_env_specs
 from utils import gkp_coeffs_n_0, gkp_coeffs_n_1
+from channel import PhotonLossChannel
 
 # Goal : Minimize e_m = (p(0|1)+p(1|0))/2
 # p(j|1) = Tr[|j><j|\otimes I U(|0><0|\otimes|0_L><0_L|)U^\dag]
@@ -20,19 +21,46 @@ from utils import gkp_coeffs_n_0, gkp_coeffs_n_1
 class GKP_Env(EnvBase):
     batch_locked = False
 
-    def __init__(self, seed=None, device="cpu", N=20, T=5, j_max=3, beta=1):
+    def __init__(
+        self,
+        seed=None,
+        device="cpu",
+        N=20,
+        T=5,
+        j_max=3,
+        beta=1,
+        channel_gamma=0.1,
+        channel_l_max=8,
+    ):
         super().__init__(device=device, batch_size=None)
-        self.gen_params(N=N, T=T, j_max=j_max, beta=beta)
+        self.gen_params(
+            N=N,
+            T=T,
+            j_max=j_max,
+            beta=beta,
+            channel_gamma=channel_gamma,
+            channel_l_max=channel_l_max,
+        )
         self._make_spec()
         if seed is None:
             seed = torch.empty((), dtype=torch.int64).random_().item()
         self.set_seed(seed)
 
-    def gen_params(self, N, T, j_max, beta) -> TensorDictBase:
+    def gen_params(
+        self,
+        N,
+        T,
+        j_max,
+        beta,
+        channel_gamma=0.1,
+        channel_l_max=8,
+    ) -> TensorDictBase:
         self.N = N
         self.T = T
         self.j_max = j_max
         self.beta = beta
+        self.channel_gamma = channel_gamma
+        self.channel_l_max = channel_l_max
 
         idx_for_a = torch.arange(1, self.N, device=self.device).float()
         a = torch.diag(torch.sqrt(idx_for_a), 1).to(torch.complex128)
@@ -46,6 +74,13 @@ class GKP_Env(EnvBase):
 
         self.I_osc = torch.eye(self.N, dtype=torch.complex128, device=self.device)
         self.I_qubit = torch.eye(2, dtype=torch.complex128, device=self.device)
+
+        self.loss_channel = PhotonLossChannel(
+            gamma=self.channel_gamma,
+            l_max=self.channel_l_max,
+            N=self.N,
+            I_qubit=self.I_qubit,
+        )
 
         self.P0 = torch.zeros(2, 2, dtype=torch.complex128, device=self.device)
         self.P1 = torch.zeros(2, 2, dtype=torch.complex128, device=self.device)
@@ -113,6 +148,10 @@ class GKP_Env(EnvBase):
         self.rho_in1 = torch.broadcast_to(
             self.rho1_reset, (*batch, 2 * self.N, 2 * self.N)
         ).clone()
+
+        self.rho_in0 = self.loss_channel(self.rho_in0)
+        self.rho_in1 = self.loss_channel(self.rho_in1)
+
         self.t = 0
         self.obs = torch.broadcast_to(self.obs_reset, (*batch, self.T + 1)).clone()
 

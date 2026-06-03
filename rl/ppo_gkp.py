@@ -31,6 +31,7 @@ import time
 import numpy as np
 
 from gkp_env import GKP_Env
+from channel import PhotonLossChannel
 
 is_fork = multiprocessing.get_start_method() == "fork"
 device = (
@@ -46,7 +47,7 @@ Define hyperparameters
 num_cells = 256  # number of cells in each layer i.e. output dim.
 lr = 1e-3
 max_grad_norm = 0.1
-critic_coeff = 0.2
+critic_coeff = 1.0
 
 """
 Data collection parameters
