@@ -114,8 +114,8 @@ class GKP_Env(EnvBase):
         osc_state_reset0 = self.coeffs0 / torch.linalg.norm(self.coeffs0, keepdim=True)
         osc_state_reset1 = self.coeffs1 / torch.linalg.norm(self.coeffs1, keepdim=True)
 
-        fid = torch.abs(torch.inner(osc_state_reset0.conj(), osc_state_reset1)) ** 2
-        self.helstrom_success = 1 - 0.5 * (1 - torch.sqrt(1 - fid))
+        # fid = torch.abs(torch.inner(osc_state_reset0.conj(), osc_state_reset1)) ** 2
+        # self.helstrom_success = 1 - 0.5 * (1 - torch.sqrt(1 - fid))
 
         psi0 = torch.kron(osc_state_reset0, self.qubit_state_reset)[
             ..., None
@@ -125,6 +125,12 @@ class GKP_Env(EnvBase):
         ]  # [2N, 1]
         self.rho0_reset = psi0 @ psi0.conj().mT
         self.rho1_reset = psi1 @ psi1.conj().mT
+
+        self.rho0_reset = self.loss_channel(self.rho0_reset)
+        self.rho1_reset = self.loss_channel(self.rho1_reset)
+
+        norm = torch.linalg.norm(0.5 * (self.rho0_reset - self.rho1_reset), ord="nuc")
+        self.helstrom_success = 0.5 * (1.0 + norm)
 
         proj0_osc = osc_state_reset0[..., None] @ osc_state_reset0[..., None].mT
         proj1_osc = osc_state_reset1[..., None] @ osc_state_reset1[..., None].mT
@@ -148,9 +154,6 @@ class GKP_Env(EnvBase):
         self.rho_in1 = torch.broadcast_to(
             self.rho1_reset, (*batch, 2 * self.N, 2 * self.N)
         ).clone()
-
-        self.rho_in0 = self.loss_channel(self.rho_in0)
-        self.rho_in1 = self.loss_channel(self.rho_in1)
 
         self.t = 0
         self.obs = torch.broadcast_to(self.obs_reset, (*batch, self.T + 1)).clone()
