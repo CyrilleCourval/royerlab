@@ -31,10 +31,10 @@ import time
 import numpy as np
 
 from gkp_env import GKP_Env
-from channel import PhotonLossChannel
 
 
-def train(beta, channel_gamma):
+def train(beta, channel_gamma, seed):
+
     is_fork = multiprocessing.get_start_method() == "fork"
     device = (
         torch.device(0)
@@ -42,7 +42,13 @@ def train(beta, channel_gamma):
         else torch.device("cpu")
     )
     base_env = GKP_Env(
-        device=device, N=20, T=10, j_max=4, beta=5, channel_gamma=0.0, channel_l_max=8
+        device=device,
+        N=20,
+        T=10,
+        j_max=4,
+        beta=beta,
+        channel_gamma=channel_gamma,
+        channel_l_max=8,
     )
 
     """
@@ -51,12 +57,12 @@ def train(beta, channel_gamma):
     num_cells = 256  # number of cells in each layer i.e. output dim.
     lr = 1e-3
     max_grad_norm = 0.1
-    critic_coeff = 0.2
+    critic_coeff = 0.1
 
     """
     Data collection parameters
     """
-    batch = 100
+    batch = 200
     num_epochs = 800  # optimization steps per batch of data collected
     total_frames = num_epochs * batch
 
@@ -81,8 +87,9 @@ def train(beta, channel_gamma):
     """
     Save parameters
     """
-    seed = int(torch.empty((), dtype=torch.int64).random_().item())
-    run_dir = f"logs/gkp/seed{seed}_{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}"
+    seed = seed
+    # seed = int(torch.empty((), dtype=torch.int64).random_().item())
+    run_dir = f"logs/gkp/seed{seed}_{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}_gamma_{channel_gamma:.3f}"
 
     os.makedirs(run_dir, exist_ok=True)
 
@@ -241,31 +248,31 @@ def train(beta, channel_gamma):
     writer.flush()
     writer.close()
 
-    plt.figure(figsize=(10, 10))
-    plt.plot(logs["reward"], label=f"max={np.max(logs["reward"]):.4f}")
-    plt.axhline(
-        base_env.helstrom_success.item(),
-        label=f"helstrom bound={base_env.helstrom_success.item():.4f}",
-        color="green",
-    )
-    plt.title("rewards (average)")
-    plt.legend()
-    plt.show()
+    # plt.figure(figsize=(10, 10))
+    # plt.plot(logs["reward"], label=f"max={np.max(logs["reward"]):.4f}")
+    # plt.axhline(
+    #     base_env.helstrom_success.item(),
+    #     label=f"helstrom bound={base_env.helstrom_success.item():.4f}",
+    #     color="green",
+    # )
+    # plt.title("rewards (average)")
+    # plt.legend()
+    # plt.show()
 
-    A_t_array = np.array(A_t)  # [num_epochs,T]
-    N = 1
-    print(
-        f"max reward:{np.max(logs["reward"])}:.4f | helstrom bound:{base_env.helstrom_success.item()}:.4f"
-    )
+    # A_t_array = np.array(A_t)  # [num_epochs,T]
+    # N = 1
+    # print(
+    #     f"max reward:{np.max(logs["reward"])}:.4f | helstrom bound:{base_env.helstrom_success.item()}:.4f"
+    # )
 
-    A_t_mean = A_t_array[-N:].mean(axis=0)
-    print("A_t_array shape:", A_t_array.shape)
-    print("A_t_mean shape:", A_t_mean.shape)
-    print("A_t_mean:", A_t_mean)
-    plt.plot(range(len(A_t_mean)), A_t_mean)
-    plt.show()
+    # A_t_mean = A_t_array[-N:].mean(axis=0)
+    # print("A_t_array shape:", A_t_array.shape)
+    # print("A_t_mean shape:", A_t_mean.shape)
+    # print("A_t_mean:", A_t_mean)
+    # plt.plot(range(len(A_t_mean)), A_t_mean)
+    # plt.show()
 
     return np.array(logs["reward"]), base_env.helstrom_success.item()
 
 
-train(beta=5, channel_gamma=0.01)
+# train(beta=5, channel_gamma=0.01)
