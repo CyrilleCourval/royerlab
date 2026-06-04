@@ -27,7 +27,7 @@ class GKP_Env(EnvBase):
         device="cpu",
         N=20,
         T=5,
-        j_max=3,
+        j_max=4,
         beta=1,
         channel_gamma=0.1,
         channel_l_max=8,

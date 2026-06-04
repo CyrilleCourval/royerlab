@@ -6,29 +6,34 @@ from ppo_gkp import train
 
 seed = int(torch.empty((), dtype=torch.int64).random_().item())
 
-gammas = np.linspace(0.0, 0.1, 6)
-betas = np.linspace(1, 6, 6)
+gammas = np.linspace(0.0, 0.09, 4)
+betas = np.linspace(1, 7, 4)
+
+fig, axes = plt.subplots(2, 2, figsize=(18, 10), sharex=True, sharey=True)
+axes = axes.ravel()
 
 stats = []
 try:
-    for beta in betas:
-        plt.figure(figsize=(10, 6))
-        for gamma in gammas:
+    for ax, gamma in zip(axes, gammas):
+        for beta in betas:
             rewards, helstrom = train(beta=beta, channel_gamma=gamma, seed=seed)
-            (line,) = plt.plot(rewards, label=f"gamma={gamma:.3f}")
+            (line,) = ax.plot(rewards, label=f"beta={beta:.1f}")
             color = line.get_color()
-            plt.axhline(helstrom, linestyle=":", color=color)
+            ax.axhline(helstrom, linestyle=":", color=color)
             stats.append(
                 f"gamma={gamma:.3f}, beta={beta:.1f}: max reward:{np.max(rewards):.4f} | helstrom bound:{helstrom:.4f}"
             )
-        plt.title(f"Reward vs epoch | beta={beta:.1f}")
-        plt.legend()
-        plt.tight_layout()
-        plt.savefig(f"figures/sweep_beta_{beta:.1f}.pdf")
-        plt.show()
+        ax.set_title(f"gamma={gamma:.3f}")
+        ax.set_xlabel("epoch")
+        ax.set_ylabel("rewrad")
 
 except KeyboardInterrupt:
     pass
+
+handles, labels = axes[0].get_legend_handles_labels()
+fig.legend(handles, labels, loc="upper center", ncol=len(betas))
+fig.savefig("figures/sweep_all_gammas.pdf", bbox_inches="tight")
+plt.show()
 
 for s in stats:
     print(s)
