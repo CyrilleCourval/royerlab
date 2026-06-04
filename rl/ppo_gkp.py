@@ -57,7 +57,7 @@ def train(beta, channel_gamma, seed):
     num_cells = 256  # number of cells in each layer i.e. output dim.
     lr = 1e-3
     max_grad_norm = 0.1
-    critic_coeff = 0.1
+    critic_coeff = 0.2
 
     """
     Data collection parameters
@@ -89,7 +89,7 @@ def train(beta, channel_gamma, seed):
     """
     seed = seed
     # seed = int(torch.empty((), dtype=torch.int64).random_().item())
-    run_dir = f"logs/gkp/seed{seed}_{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}_gamma_{channel_gamma:.3f}"
+    run_dir = f"logs/gkp/seed{seed}_{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}_gamma_{channel_gamma:.3f}_beta_{beta:.1f}"
 
     os.makedirs(run_dir, exist_ok=True)
 
