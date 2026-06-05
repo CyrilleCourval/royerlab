@@ -45,7 +45,7 @@ def train(beta, channel_gamma, seed):
         device=device,
         N=20,
         T=10,
-        j_max=4,
+        j_max=5,
         beta=beta,
         channel_gamma=channel_gamma,
         channel_l_max=8,
@@ -57,7 +57,7 @@ def train(beta, channel_gamma, seed):
     num_cells = 256  # number of cells in each layer i.e. output dim.
     lr = 1e-3
     max_grad_norm = 0.1
-    critic_coeff = 0.2
+    critic_coeff = 0.3
 
     """
     Data collection parameters
@@ -74,7 +74,7 @@ def train(beta, channel_gamma, seed):
     )
     gamma = 0.99
     lmbda = 0.95
-    entropy_eps = 0.001
+    entropy_eps = 0.003
 
     t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
     env = TransformedEnv(
