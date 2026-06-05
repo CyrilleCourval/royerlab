@@ -248,6 +248,9 @@ def train(beta, channel_gamma, seed):
     writer.flush()
     writer.close()
 
+    print((torch.trace(base_env.rho_in0).real).item())
+    print((torch.trace(base_env.rho_in1).real).item())
+
     # plt.figure(figsize=(10, 10))
     # plt.plot(logs["reward"], label=f"max={np.max(logs["reward"]):.4f}")
     # plt.axhline(

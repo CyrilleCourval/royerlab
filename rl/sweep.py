@@ -8,7 +8,7 @@ from ppo_gkp import train
 seed = int(torch.empty((), dtype=torch.int64).random_().item())
 
 gammas = np.linspace(0.01, 0.09, 2)
-betas = np.linspace(5, 100, 2)
+betas = np.linspace(5, 15, 2)
 
 fig, axes = plt.subplots(2, 1, figsize=(18, 10), sharex=True, sharey=True)
 axes = axes.ravel()
