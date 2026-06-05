@@ -43,8 +43,8 @@ def train(beta, channel_gamma, seed):
     )
     base_env = GKP_Env(
         device=device,
-        N=20,
-        T=10,
+        N=40,
+        T=20,
         j_max=5,
         beta=beta,
         channel_gamma=channel_gamma,
