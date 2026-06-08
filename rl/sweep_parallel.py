@@ -13,23 +13,27 @@ task_id = int(sys.argv[1]) #get the value of the $SLURM_ARRAY_TASK_ID
 seed = int(torch.empty((), dtype=torch.int64).random_().item())
 
 gammas = np.linspace(0.0, 0.09, 10)
-betas = np.linspace(1, 10, 10)
+betas = np.linspace(1, 9, 9)
 
 gamma = gammas[task_id]
 
 os.makedirs("figures",exist_ok=True)
 fig, ax = plt.subplots()
+stats = []
 for beta in betas:
     rewards, helstrom = train(beta=beta, channel_gamma=gamma, seed=seed)
-    print(
-        f"gamma={gamma:.3f}, beta={beta:.1f}: max reward:{np.max(rewards):.4f} | helstrom bound:{helstrom:.4f}"
+    stats.append(
+        f"gamma={gamma:.3f}, beta={beta:.2f}: max reward:{np.max(rewards):.4f} | helstrom bound:{helstrom:.4f}"
     )
-    line, = ax.plot(rewards, label=f"beta={beta:.1f}")
+    line, = ax.plot(rewards, label=f"beta={beta:.2f}")
     ax.axhline(helstrom, linestyle=":", color=line.get_color())
 
 ax.set_title(f"gamma={gamma:.3f}")
 ax.set_xlabel("epoch")
 ax.set_ylabel("reward")
 ax.legend()
-fig.savefig(f"figures/gamma_{gamma:.3f}.pdf", bbox_inches="tight")
+fig.savefig(f"figures/gamma_{gamma:.3f}_{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}.pdf", bbox_inches="tight")
 plt.close(fig)
+
+for s in stats:
+    print(s)

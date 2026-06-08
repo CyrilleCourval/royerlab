@@ -43,8 +43,8 @@ def train(beta, channel_gamma, seed):
     )
     base_env = GKP_Env(
         device=device,
-        N=40,
-        T=20,
+        N=20,
+        T=10,
         j_max=5,
         beta=beta,
         channel_gamma=channel_gamma,
@@ -63,7 +63,7 @@ def train(beta, channel_gamma, seed):
     Data collection parameters
     """
     batch = 300
-    num_epochs = 1000  # optimization steps per batch of data collected
+    num_epochs = 4000  
     total_frames = num_epochs * batch
 
     """
