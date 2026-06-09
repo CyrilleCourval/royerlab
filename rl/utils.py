@@ -24,7 +24,7 @@ def gkp_coeff_0(n, j_max, beta):
         np.exp(-2.0 * np.pi * j**2)
         * sgn
         * np.exp(
-            beta * n
+            -beta * n
             + logabs
             - 0.5 * (n * np.log(2.0) + ss.loggamma(n + 1.0) + 0.5 * np.log(np.pi))
         )
@@ -38,13 +38,12 @@ def gkp_coeff_1(n, j_max, beta):
     x = (2.0 * j + 1.0) * np.sqrt(np.pi)
     roots = roots_hermite(n)
     sgn = sgn_hermite(x[:, None], roots)
-    logabs = n * np.log(2.0) + np.log(np.abs(x[:, None] - roots)).sum(-1)
-
+    logabs = n * np.log(2.0) + np.log(np.abs(x[:, None] - roots) + 1e-8).sum(-1)
     c1_n = (
-        np.exp(-2.0 * np.pi * j**2)
+        np.exp(-2.0 * np.pi * (j + 0.5) ** 2)
         * sgn
         * np.exp(
-            beta * n
+            -beta * n
             + logabs
             - 0.5 * (n * np.log(2.0) + ss.loggamma(n + 1.0) + 0.5 * np.log(np.pi))
         )

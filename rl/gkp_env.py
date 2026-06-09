@@ -132,8 +132,8 @@ class GKP_Env(EnvBase):
         norm = torch.linalg.norm(0.5 * (self.rho0_reset - self.rho1_reset), ord="nuc")
         self.helstrom_success = 0.5 * (1.0 + norm)
 
-        proj0_osc = osc_state_reset0[..., None] @ osc_state_reset0[..., None].mT
-        proj1_osc = osc_state_reset1[..., None] @ osc_state_reset1[..., None].mT
+        proj0_osc = osc_state_reset0[..., None] @ osc_state_reset0[..., None].conj().mT
+        proj1_osc = osc_state_reset1[..., None] @ osc_state_reset1[..., None].conj().mT
         self.P0_o = torch.kron(proj0_osc, self.I_qubit)  # [2N, 2N]
         self.P1_o = torch.kron(proj1_osc, self.I_qubit)  # [2N, 2N]
         self.Pg_q = torch.kron(self.I_osc, self.P0)  # I_osc \otimes |g><g|
@@ -227,7 +227,3 @@ class GKP_Env(EnvBase):
         if seed is not None:
             torch.manual_seed(seed)
         self.seed = seed
-
-
-env = GKP_Env()
-check_env_specs(env)

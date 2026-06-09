@@ -1,4 +1,6 @@
 import torch
+import scipy as sp
+import numpy as np
 import math
 
 
@@ -6,24 +8,16 @@ class PhotonLossChannel:
     def __init__(self, gamma: float, l_max: int, N: int, I_qubit: torch.Tensor):
         device = I_qubit.device
 
-        idx = torch.arange(1, N, device=device, dtype=torch.float64)
-        a = torch.diag(torch.sqrt(idx), 1).to(torch.complex128)
-        n = a.conj().mT @ a
+        idx = np.arange(1, N)
+        a = np.diag(np.sqrt(idx), 1)
 
-        self.kraus = []
-        for l in range(l_max + 1):
-            term = (
-                (gamma / ((1 - gamma))) ** (l / 2)
-                / math.sqrt(math.factorial(l))
-                * (
-                    torch.linalg.matrix_power(a, l)
-                    @ torch.matrix_exp(math.log((1 - gamma)) / 2 * n)
-                )
-            )
-            self.kraus.append(torch.kron(term, I_qubit))
+        l_ar = np.arange(l_max + 1)[:, None, None]
+        pre_fact = (gamma ** (l_ar / 2)) / np.sqrt(sp.special.factorial(l_ar))
+        central = np.array([np.linalg.matrix_power(a, l) for l in range(l_max + 1)])
+        last = (1 - gamma) ** ((np.arange(N) - l_ar) / 2)
+        self.kraus = torch.kron(
+            torch.tensor(pre_fact * central * last, device=device), I_qubit
+        )
 
     def __call__(self, rho: torch.Tensor) -> torch.Tensor:
-        out = 0
-        for k in self.kraus:
-            out += k @ rho @ k.conj().mT
-        return out
+        return torch.sum(self.kraus @ rho[..., None, :, :] @ self.kraus.conj().mT, -3)
