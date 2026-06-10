@@ -43,7 +43,7 @@ def train(beta, channel_gamma, seed):
     )
     base_env = GKP_Env(
         device=device,
-        N=20,
+        N=60,
         T=10,
         j_max=5,
         beta=beta,
@@ -55,15 +55,15 @@ def train(beta, channel_gamma, seed):
     Define hyperparameters
     """
     num_cells = 256  # number of cells in each layer i.e. output dim.
-    lr = 5e-4
+    lr = 1e-3
     max_grad_norm = 0.1
     critic_coeff = 0.1
 
     """
     Data collection parameters
     """
-    batch = 300
-    num_epochs = 4000  
+    batch = 64
+    num_epochs = 1500  
     total_frames = num_epochs * batch
 
     """
@@ -89,7 +89,7 @@ def train(beta, channel_gamma, seed):
     """
     seed = seed
     # seed = int(torch.empty((), dtype=torch.int64).random_().item())
-    run_dir = f"logs/gkp/seed{seed}_{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}_gamma_{channel_gamma:.3f}_beta_{beta:.1f}"
+    run_dir = f"logs/gkp/seed{seed}_{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}_gamma_{channel_gamma:.3f}_beta_{beta:.3f}"
 
     os.makedirs(run_dir, exist_ok=True)
 

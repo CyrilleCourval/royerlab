@@ -1,11 +1,12 @@
 #!/bin/bash
-#SBATCH --array=0-9 
+#SBATCH --array=0-5
 #SBATCH --account=def-royb1501
 #SBATCH --time=04:00:00
-#SBATCH --gpus=a100_3g.20gb:1
-#SBATCH --cpus-per-task=8
-#SBATCH --mem=32G
-#SBATCH --output=output/sweep-%A_%a.out
+#SBATCH --partition=iq-royer-gpu
+#SBATCH --cpus-per-task=16
+#SBATCH --mem=128G
+#SBATCH --gpus=1
+#SBATCH --output=/net/nfs-iq/data/cyrille/output/sweep-%A_%a.out
 
 module load python/3.12
 module load cuda/12.6
