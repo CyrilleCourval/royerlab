@@ -55,15 +55,15 @@ def train(beta, channel_gamma, seed):
     Define hyperparameters
     """
     num_cells = 256  # number of cells in each layer i.e. output dim.
-    lr = 1e-3
+    lr = 5e-4
     max_grad_norm = 0.1
     critic_coeff = 0.1
 
     """
     Data collection parameters
     """
-    batch = 300
-    num_epochs = 1500  
+    batch = 100
+    num_epochs = 1200 
     total_frames = num_epochs * batch
 
     """
