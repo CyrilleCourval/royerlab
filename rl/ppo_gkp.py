@@ -62,7 +62,7 @@ def train(beta, channel_gamma, seed):
     """
     Data collection parameters
     """
-    batch = 64
+    batch = 300
     num_epochs = 1500  
     total_frames = num_epochs * batch
 
