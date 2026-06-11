@@ -57,13 +57,13 @@ def train(beta, channel_gamma, seed):
     num_cells = 256  # number of cells in each layer i.e. output dim.
     lr = 5e-4
     max_grad_norm = 0.1
-    critic_coeff = 0.1
+    critic_coeff = 0.5
 
     """
     Data collection parameters
     """
-    batch = 100
-    num_epochs = 1200 
+    batch = 150
+    num_epochs = 1000 
     total_frames = num_epochs * batch
 
     """
@@ -74,7 +74,7 @@ def train(beta, channel_gamma, seed):
     )
     gamma = 0.99
     lmbda = 0.95
-    entropy_eps = 0.003
+    entropy_eps = 0.005
 
     t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
     env = TransformedEnv(
