@@ -3,15 +3,15 @@ import numpy as np
 
 from gkp_env import GKP_Env
 
-betas = np.linspace(0.001, 2, 51)
-gammas = np.linspace(0, 0.9, 51)
+betas = np.linspace(0.005, 2, 101)
+gammas = np.linspace(0, 0.9, 101)
 
 helstrom = np.zeros((len(gammas), len(betas)))
 
 for i, gamma in enumerate(gammas):
     for j, beta in enumerate(betas):
         env = GKP_Env(
-            N=60,
+            N=90,
             T=10,
             j_max=7,
             beta=beta,
@@ -31,4 +31,5 @@ im = ax.imshow(
 ax.set_xlabel(r"$\beta$")
 ax.set_ylabel(r"$\gamma$")
 fig.colorbar(im, ax=ax, label="helstrom bonud")
+plt.savefig("figures/helstrom_limits.pdf")
 plt.show()

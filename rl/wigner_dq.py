@@ -19,7 +19,7 @@ def torch_rho_to_dq(rho_torch, dims=None):
 betas = np.linspace(0.05, 0.8, 7)
 for beta in betas:
     env = GKP_Env(
-        N=60,
+        N=120,
         T=10,
         j_max=7,
         beta=beta,
@@ -61,4 +61,4 @@ for beta in betas:
     )
 
     plt.tight_layout()
-    plt.savefig(f"figures/wigner/beta={beta}_gamma={env.channel_gamma}.pdf")
+    plt.savefig(f"figures/wigner/N={env.N}_beta={beta}_gamma={env.channel_gamma}.pdf")
