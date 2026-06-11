@@ -1,6 +1,7 @@
 import dynamiqs as dq
 import matplotlib.pyplot as plt
 import torch
+import numpy as np
 
 from gkp_env import GKP_Env
 
@@ -15,14 +16,14 @@ def torch_rho_to_dq(rho_torch, dims=None):
     return dq.asqarray(state_np, dims=dims)
 
 
-betas = [0.02, 0.05, 0.1, 0.2]
+betas = np.linspace(0.05, 0.8, 7)
 for beta in betas:
     env = GKP_Env(
         N=60,
         T=10,
         j_max=7,
         beta=beta,
-        channel_gamma=0.03,
+        channel_gamma=0.1,
         channel_l_max=8,
     )
 
@@ -60,4 +61,4 @@ for beta in betas:
     )
 
     plt.tight_layout()
-    plt.savefig(f"figures/beta={beta}_wigner.pdf")
+    plt.savefig(f"figures/wigner/beta={beta}_gamma={env.channel_gamma}.pdf")
