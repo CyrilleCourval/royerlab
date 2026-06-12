@@ -43,7 +43,7 @@ def train(beta, channel_gamma, seed):
     )
     base_env = GKP_Env(
         device=device,
-        N=90,
+        N=60,
         T=10,
         j_max=5,
         beta=beta,
@@ -197,33 +197,25 @@ def train(beta, channel_gamma, seed):
         optim, total_frames // batch, 0.0
     )
     logs = defaultdict(list)
-    A_t = []
     # iterate over the collector until it reaches the total number of frames it was
     # designed to collect:
     for i, tensordict_data in enumerate(collector):
-        # batch_process: compute advantages, save stats
-        advantage_module(tensordict_data)
-        A_t_epoch = (
-            tensordict_data["advantage"].mean(dim=0).cpu().numpy()
-        )  # shape [T, 1]
-        A_t.append(A_t_epoch)
-        adv_mean = tensordict_data["advantage"].mean().item()
-        adv_std = tensordict_data["advantage"].std().item()
-
         td = policy_module(env.reset())
-
-        data_view = tensordict_data.reshape(-1)
-
-        loss_vals = loss_module(data_view.to(device))
-        loss_value = (
-            loss_vals["loss_objective"]
-            + loss_vals["loss_critic"]
-            + loss_vals["loss_entropy"]
-        )
-        loss_value.backward()
-        torch.nn.utils.clip_grad_norm_(loss_module.parameters(), max_grad_norm)
-        optim.step()
-        optim.zero_grad()
+        for _ in range(10):
+            advantage_module(tensordict_data)
+            data_view = tensordict_data.reshape(-1)
+            adv_mean = tensordict_data["advantage"].mean().item()
+            adv_std = tensordict_data["advantage"].std().item()
+            loss_vals = loss_module(data_view.to(device))
+            loss_value = (
+                loss_vals["loss_objective"]
+                + loss_vals["loss_critic"]
+                + loss_vals["loss_entropy"]
+            )
+            loss_value.backward()
+            torch.nn.utils.clip_grad_norm_(loss_module.parameters(), max_grad_norm)
+            optim.step()
+            optim.zero_grad()
 
         # post_steps_log
         train_reward = tensordict_data["next", "reward"][:, -1, 0].float().mean().item()
@@ -251,31 +243,4 @@ def train(beta, channel_gamma, seed):
     print((torch.trace(base_env.rho_in0).real).item())
     print((torch.trace(base_env.rho_in1).real).item())
 
-    # plt.figure(figsize=(10, 10))
-    # plt.plot(logs["reward"], label=f"max={np.max(logs["reward"]):.4f}")
-    # plt.axhline(
-    #     base_env.helstrom_success.item(),
-    #     label=f"helstrom bound={base_env.helstrom_success.item():.4f}",
-    #     color="green",
-    # )
-    # plt.title("rewards (average)")
-    # plt.legend()
-    # plt.show()
-
-    # A_t_array = np.array(A_t)  # [num_epochs,T]
-    # N = 1
-    # print(
-    #     f"max reward:{np.max(logs["reward"])}:.4f | helstrom bound:{base_env.helstrom_success.item()}:.4f"
-    # )
-
-    # A_t_mean = A_t_array[-N:].mean(axis=0)
-    # print("A_t_array shape:", A_t_array.shape)
-    # print("A_t_mean shape:", A_t_mean.shape)
-    # print("A_t_mean:", A_t_mean)
-    # plt.plot(range(len(A_t_mean)), A_t_mean)
-    # plt.show()
-
     return np.array(logs["reward"]), base_env.helstrom_success.item()
-
-
-# train(beta=5, channel_gamma=0.01)
