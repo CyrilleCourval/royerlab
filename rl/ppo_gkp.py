@@ -43,7 +43,7 @@ def train(beta, channel_gamma, seed):
     )
     base_env = GKP_Env(
         device=device,
-        N=60,
+        N=90,
         T=10,
         j_max=5,
         beta=beta,
@@ -55,26 +55,26 @@ def train(beta, channel_gamma, seed):
     Define hyperparameters
     """
     num_cells = 256  # number of cells in each layer i.e. output dim.
-    lr = 5e-4
+    lr = 3e-4
     max_grad_norm = 0.1
-    critic_coeff = 0.5
+    critic_coeff = 0.1
 
     """
     Data collection parameters
     """
     batch = 150
-    num_epochs = 1000 
+    num_epochs = 800
     total_frames = num_epochs * batch
 
     """
     PPO parameters
     """
     clip_epsilon = (
-        0.1  # clip value for PPO loss: see the equation in the intro for more context.
+        0.05  # clip value for PPO loss: see the equation in the intro for more context.
     )
     gamma = 0.99
     lmbda = 0.95
-    entropy_eps = 0.005
+    entropy_eps = 0.001
 
     t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
     env = TransformedEnv(
