@@ -55,22 +55,22 @@ def train(beta, channel_gamma, seed):
     Define hyperparameters
     """
     num_cells = 256  # number of cells in each layer i.e. output dim.
-    lr = 3e-4
+    lr = 1e-3
     max_grad_norm = 0.1
-    critic_coeff = 0.1
+    critic_coeff = 0.01
 
     """
     Data collection parameters
     """
-    batch = 150
-    num_epochs = 800
+    batch = 100
+    num_epochs = 1000
     total_frames = num_epochs * batch
 
     """
     PPO parameters
     """
     clip_epsilon = (
-        0.05  # clip value for PPO loss: see the equation in the intro for more context.
+        0.1  # clip value for PPO loss: see the equation in the intro for more context.
     )
     gamma = 0.99
     lmbda = 0.95
