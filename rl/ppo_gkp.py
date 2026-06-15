@@ -49,6 +49,7 @@ def train(beta, channel_gamma, seed):
         beta=beta,
         channel_gamma=channel_gamma,
         channel_l_max=8,
+        a_disp=0,
     )
 
     """

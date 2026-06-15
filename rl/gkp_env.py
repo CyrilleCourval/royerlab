@@ -5,7 +5,7 @@ from torchrl.data import Composite, Unbounded
 from torchrl.envs import EnvBase
 from torchrl.envs.utils import check_env_specs
 from utils import gkp_coeffs_n_0, gkp_coeffs_n_1
-from channel import PhotonLossChannel
+from channel import PhotonLossChannel, RandomDisplacementChannel
 
 # Goal : Minimize e_m = (p(0|1)+p(1|0))/2
 # p(j|1) = Tr[|j><j|\otimes I U(|0><0|\otimes|0_L><0_L|)U^\dag]
@@ -31,6 +31,7 @@ class GKP_Env(EnvBase):
         beta=1,
         channel_gamma=0.1,
         channel_l_max=8,
+        a_disp=1,
     ):
         super().__init__(device=device, batch_size=None)
         self.gen_params(
@@ -40,6 +41,7 @@ class GKP_Env(EnvBase):
             beta=beta,
             channel_gamma=channel_gamma,
             channel_l_max=channel_l_max,
+            a_disp=a_disp,
         )
         self._make_spec()
         if seed is None:
@@ -54,6 +56,7 @@ class GKP_Env(EnvBase):
         beta,
         channel_gamma=0.1,
         channel_l_max=8,
+        a_disp=1,
     ) -> TensorDictBase:
         self.N = N
         self.T = T
@@ -61,6 +64,7 @@ class GKP_Env(EnvBase):
         self.beta = beta
         self.channel_gamma = channel_gamma
         self.channel_l_max = channel_l_max
+        self.a_disp = a_disp
 
         idx_for_a = torch.arange(1, self.N, device=self.device).float()
         a = torch.diag(torch.sqrt(idx_for_a), 1).to(torch.complex128)
@@ -80,6 +84,14 @@ class GKP_Env(EnvBase):
             l_max=self.channel_l_max,
             N=self.N,
             I_qubit=self.I_qubit,
+        )
+        self.rand_disp_channel = RandomDisplacementChannel(
+            a=a_disp,
+            N=self.N,
+            I_qubit=self.I_qubit,
+            Ux=self.Ux,
+            Up=self.Up,
+            lambda_p=self.lambda_p,
         )
 
         self.P0 = torch.zeros(2, 2, dtype=torch.complex128, device=self.device)
@@ -198,10 +210,10 @@ class GKP_Env(EnvBase):
 
         rho_out0 = U @ self.rho_in0 @ U.conj().mT
         rho_out1 = U @ self.rho_in1 @ U.conj().mT
-        self.rho_in0 = rho_out0
-        self.rho_in1 = rho_out1
+        self.rho_in0 = self.rand_disp_channel(rho=rho_out0)
+        self.rho_in1 = self.rand_disp_channel(rho=rho_out1)
 
-# comment intégrer mesure qubit dans one hot encoding? augmenter dimension? 
+        # comment intégrer mesure qubit dans one hot encoding? augmenter dimension?
         self.obs[..., self.t : self.t + 2] = self.obs_update
         self.t += 1
 

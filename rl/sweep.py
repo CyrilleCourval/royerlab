@@ -7,8 +7,8 @@ from ppo_gkp import train
 
 seed = int(torch.empty((), dtype=torch.int64).random_().item())
 
-gammas = np.linspace(0.0, 0.09, 10)
-betas = np.linspace(1, 10, 10)
+gammas = np.linspace(0.0, 0.0, 1)
+betas = np.linspace(0.2, 0.2, 1)
 
 fig, axes = plt.subplots(2, 2, figsize=(18, 10), sharex=True, sharey=True)
 axes = axes.ravel()
@@ -33,10 +33,10 @@ except KeyboardInterrupt:
 
 handles, labels = axes[0].get_legend_handles_labels()
 fig.legend(handles, labels, loc="upper center", ncol=len(betas))
-fig.savefig(
-    f"figures/sweep_all_gammas{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}.pdf",
-    bbox_inches="tight",
-)
+# fig.savefig(
+#     f"figures/sweep_all_gammas{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}.pdf",
+#     bbox_inches="tight",
+# )
 plt.show()
 
 for s in stats:
