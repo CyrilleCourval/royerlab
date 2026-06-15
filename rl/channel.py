@@ -3,7 +3,7 @@ import scipy as sp
 import numpy as np
 import math
 
-
+# https://arxiv.org/pdf/1708.05010
 class PhotonLossChannel:
     def __init__(self, gamma: float, l_max: int, N: int, I_qubit: torch.Tensor):
         device = I_qubit.device
@@ -21,3 +21,9 @@ class PhotonLossChannel:
 
     def __call__(self, rho: torch.Tensor) -> torch.Tensor:
         return torch.sum(self.kraus @ rho[..., None, :, :] @ self.kraus.conj().mT, -3)
+
+# https://arxiv.org/pdf/1012.4266
+class RandomDisplacementChannel:
+    def __init__(self,a:float,N:int,I_qubit:torch.tensor):
+        device=I_qubit.device
+        

@@ -201,6 +201,7 @@ class GKP_Env(EnvBase):
         self.rho_in0 = rho_out0
         self.rho_in1 = rho_out1
 
+# comment intégrer mesure qubit dans one hot encoding? augmenter dimension? 
         self.obs[..., self.t : self.t + 2] = self.obs_update
         self.t += 1
 
