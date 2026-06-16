@@ -33,6 +33,7 @@ class RandomDisplacementChannel:
         Ux: torch.tensor,
         Up: torch.tensor,
         lambda_p: torch.tensor,
+        lambda_x: torch.tensor,
     ):
         self.I_qubit = I_qubit
         self.a = a
@@ -41,12 +42,16 @@ class RandomDisplacementChannel:
         self.Up = Up
         self.U_dagxUp = self.Ux.conj().mT @ self.Up
         self.lambda_p = lambda_p
+        self.lambda_x = lambda_x
         self.I_osc = torch.eye(self.N, dtype=torch.complex128, device=I_qubit.device)
 
     def __call__(self, rho: torch.Tensor) -> torch.Tensor:
         q = np.random.normal(0, scale=np.sqrt(self.a / 2))
+        p = np.random.normal(0, scale=np.sqrt(self.a / 2))
         beta_re = q / np.sqrt(2)
+        beta_im = p / np.sqrt(2)
+        M1 = torch.exp(1j * 2**0.5 * beta_im / 2 * self.lambda_x) * self.I_osc
         M2 = torch.exp(-1j * 2**0.5 * beta_re / 2 * self.lambda_p) * self.I_osc
-        D = self.Ux @ self.U_dagxUp @ M2 @ self.Up.conj().mT
+        D = self.Ux @ M1 @ self.U_dagxUp @ M2 @ self.Up.conj().mT
         K = torch.kron(D, self.I_qubit)
         return K @ rho @ K.conj().mT

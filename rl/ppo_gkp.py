@@ -23,6 +23,7 @@ from torchrl.modules import (
     ValueOperator,
     IndependentNormal,
     LSTMModule,
+    ActorValueOperator,
 )
 from torchrl.objectives import ClipPPOLoss
 from torchrl.objectives.value import GAE
@@ -112,7 +113,7 @@ def train(beta, channel_gamma, seed):
         "T": base_env.T,
         "j_max": base_env.j_max,
         "beta": base_env.beta,
-        "a_disp":base_env.a_disp,
+        "a_disp": base_env.a_disp,
     }
     # sweep on beta
     with open(os.path.join(run_dir, "config.json"), "w") as f:
@@ -128,6 +129,8 @@ def train(beta, channel_gamma, seed):
         out_keys=["lstm_out", ("next", "recurrent_key_h"), ("next", "recurrent_key_c")],
     )
 
+    env.append_transform(lstm_module.make_tensordict_primer())
+
     actor_net = TensorDictModule(
         nn.Sequential(
             nn.Linear(num_cells, num_cells, device=device),
@@ -138,8 +141,6 @@ def train(beta, channel_gamma, seed):
         in_keys=["lstm_out"],
         out_keys=["loc", "scale"],
     )
-
-    env.append_transform(lstm_module.make_tensordict_primer())
 
     policy_module = ProbabilisticActor(
         module=TensorDictSequential(lstm_module, actor_net),
@@ -201,7 +202,7 @@ def train(beta, channel_gamma, seed):
     logs = defaultdict(list)
     # iterate over the collector until it reaches the total number of frames it was
     # designed to collect:
-    
+
     for i, tensordict_data in enumerate(collector):
         td = policy_module(env.reset())
         advantage_module(tensordict_data)

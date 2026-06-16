@@ -56,7 +56,7 @@ class GKP_Env(EnvBase):
         beta,
         channel_gamma=0.1,
         channel_l_max=8,
-        a_disp=1,
+        a_disp=0,
     ) -> TensorDictBase:
         self.N = N
         self.T = T
@@ -92,6 +92,7 @@ class GKP_Env(EnvBase):
             Ux=self.Ux,
             Up=self.Up,
             lambda_p=self.lambda_p,
+            lambda_x=self.lambda_x,
         )
 
         self.P0 = torch.zeros(2, 2, dtype=torch.complex128, device=self.device)
@@ -109,7 +110,8 @@ class GKP_Env(EnvBase):
             dtype=torch.complex128,
             device=self.device,
         )
-
+        # Peut-être prendre la probabilité d'avoir qubit en |g> ou en |e> ?
+        # self.obs_update = [p_g, p_e] à place de [0, 1]
         self.obs_update = torch.tensor(
             [0.0, 1.0], dtype=torch.float32, device=self.device
         )
@@ -125,9 +127,6 @@ class GKP_Env(EnvBase):
 
         osc_state_reset0 = self.coeffs0 / torch.linalg.norm(self.coeffs0, keepdim=True)
         osc_state_reset1 = self.coeffs1 / torch.linalg.norm(self.coeffs1, keepdim=True)
-
-        # fid = torch.abs(torch.inner(osc_state_reset0.conj(), osc_state_reset1)) ** 2
-        # self.helstrom_success = 1 - 0.5 * (1 - torch.sqrt(1 - fid))
 
         psi0 = torch.kron(osc_state_reset0, self.qubit_state_reset)[
             ..., None
@@ -240,5 +239,6 @@ class GKP_Env(EnvBase):
         if seed is not None:
             torch.manual_seed(seed)
         self.seed = seed
+
 
 # <0Lerror|0L>
