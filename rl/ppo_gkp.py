@@ -112,6 +112,7 @@ def train(beta, channel_gamma, seed):
         "T": base_env.T,
         "j_max": base_env.j_max,
         "beta": base_env.beta,
+        "a_disp":base_env.a_disp,
     }
     # sweep on beta
     with open(os.path.join(run_dir, "config.json"), "w") as f:
@@ -200,13 +201,14 @@ def train(beta, channel_gamma, seed):
     logs = defaultdict(list)
     # iterate over the collector until it reaches the total number of frames it was
     # designed to collect:
+    
     for i, tensordict_data in enumerate(collector):
         td = policy_module(env.reset())
+        advantage_module(tensordict_data)
+        adv_mean = tensordict_data["advantage"].mean().item()
+        adv_std = tensordict_data["advantage"].std().item()
         for _ in range(10):
-            advantage_module(tensordict_data)
             data_view = tensordict_data.reshape(-1)
-            adv_mean = tensordict_data["advantage"].mean().item()
-            adv_std = tensordict_data["advantage"].std().item()
             loss_vals = loss_module(data_view.to(device))
             loss_value = (
                 loss_vals["loss_objective"]
