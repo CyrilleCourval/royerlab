@@ -115,9 +115,7 @@ class GKP_Env(EnvBase):
         self.obs_update = torch.tensor(
             [0.0, 1.0], dtype=torch.float32, device=self.device
         )
-        self.obs_reset = torch.zeros(
-            self.T + 1, dtype=torch.float32, device=self.device
-        )
+        self.obs_reset = torch.zeros(1, dtype=torch.float32, device=self.device)
         self.obs_reset[0] = 1.0
 
         self.qubit_state_reset = torch.zeros(
@@ -152,7 +150,7 @@ class GKP_Env(EnvBase):
 
     def _make_spec(self):
         self.observation_spec = Composite(
-            observation=Unbounded(shape=(self.T + 1,), dtype=torch.float32),
+            observation=Unbounded(shape=(1,), dtype=torch.float32),
         )
         self.action_spec = Unbounded(shape=(4,), dtype=torch.float32)
         self.reward_spec = Unbounded(shape=(1,), dtype=torch.float32)
@@ -167,7 +165,7 @@ class GKP_Env(EnvBase):
         ).clone()
 
         self.t = 0
-        self.obs = torch.broadcast_to(self.obs_reset, (*batch, self.T + 1)).clone()
+        self.obs = torch.broadcast_to(self.obs_reset, (*batch, 1)).clone()
 
         return TensorDict(
             {"observation": self.obs.clone()},
@@ -177,6 +175,8 @@ class GKP_Env(EnvBase):
 
     def _step(self, tensordict):
         batch = tensordict.batch_size
+        if self.obs.shape != (*batch, 1):
+            self.obs = torch.broadcast_to(self.obs_reset, (*batch, 1)).clone()
         action = tensordict["action"]  # [*batch, 4]
         # action = torch.zeros_like(action)
 
@@ -213,19 +213,20 @@ class GKP_Env(EnvBase):
         self.rho_in1 = self.rand_disp_channel(rho=rho_out1)
 
         # comment intégrer mesure qubit dans one hot encoding? augmenter dimension?
-        self.obs[..., self.t : self.t + 2] = self.obs_update
+        self.obs[..., 0] = float(self.t)
         self.t += 1
 
         p00 = (self.Pg_q @ rho_out0)[..., self.idx, self.idx].sum(-1, keepdim=True).real
         p11 = (self.Pe_q @ rho_out1)[..., self.idx, self.idx].sum(-1, keepdim=True).real
         correct = 0.5 * (p00 + p11)
 
-        done = self.obs[..., -1:].bool().repeat(*batch, 1)
+        done = torch.zeros(*batch, 1, dtype=torch.bool, device=self.device)
+        done[..., 0] = self.t >= self.T
         reward = (correct * done.float()).to(torch.float32)
 
         out = TensorDict(
             {
-                "observation": self.obs.repeat(*batch, 1),
+                "observation": self.obs.clone(),
                 "reward": reward,
                 "done": done,
                 "terminated": done,
@@ -242,3 +243,5 @@ class GKP_Env(EnvBase):
 
 
 # <0Lerror|0L>
+env = GKP_Env()
+check_env_specs(env)

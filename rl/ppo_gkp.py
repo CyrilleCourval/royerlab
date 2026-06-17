@@ -126,7 +126,7 @@ def train(beta, channel_gamma, seed, a_disp=0):
         hidden_size=num_cells,
         device=device,
         in_keys=["observation", "recurrent_key_h", "recurrent_key_c"],
-        out_keys=["lstm_out", ("next", "recurrent_key_h"), ("next", "recurrent_key_c")],
+        out_keys=["hidden", ("next", "recurrent_key_h"), ("next", "recurrent_key_c")],
     )
 
     env.append_transform(lstm_module.make_tensordict_primer())
@@ -138,12 +138,12 @@ def train(beta, channel_gamma, seed, a_disp=0):
             nn.Linear(num_cells, 2 * env.action_spec.shape[-1], device=device),
             NormalParamExtractor(scale_mapping="biased_softplus_0.1"),
         ),
-        in_keys=["lstm_out"],
+        in_keys=["hidden"],
         out_keys=["loc", "scale"],
     )
 
     policy_module = ProbabilisticActor(
-        module=TensorDictSequential(lstm_module, actor_net),
+        module=actor_net,
         spec=env.action_spec,
         in_keys=["loc", "scale"],
         distribution_class=IndependentNormal,
@@ -152,9 +152,7 @@ def train(beta, channel_gamma, seed, a_disp=0):
         # we'll need the log-prob for the numerator of the importance weights
     )
     value_net = nn.Sequential(
-        nn.Linear(
-            env.observation_spec["observation"].shape[-1], num_cells, device=device
-        ),
+        nn.Linear(num_cells, num_cells, device=device),
         nn.ReLU(),
         nn.Linear(num_cells, num_cells, device=device),
         nn.ReLU(),
@@ -162,8 +160,11 @@ def train(beta, channel_gamma, seed, a_disp=0):
     )
     value_module = ValueOperator(
         module=value_net,
-        in_keys=["observation"],
+        in_keys=["hidden"],
     )
+    actor_value_module = ActorValueOperator(lstm_module, policy_module, value_module)
+    policy_module = actor_value_module.get_policy_operator()
+    value_module = actor_value_module.get_value_operator()
 
     collector = SyncDataCollector(
         env,
@@ -182,6 +183,7 @@ def train(beta, channel_gamma, seed, a_disp=0):
         value_network=value_module,
         average_gae=False,
         device=device,
+        deactivate_vmap=True,
     )
     loss_module = ClipPPOLoss(
         actor_network=policy_module,
