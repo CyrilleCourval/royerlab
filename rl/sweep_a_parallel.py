@@ -11,8 +11,8 @@ task_id = int(sys.argv[1])  # get the value of the $SLURM_ARRAY_TASK_ID
 
 seed = int(torch.empty((), dtype=torch.int64).random_().item())
 
-a_disps = np.linspace(0.0, 1.0, 6)
-betas = np.linspace(0.1, 0.8, 6)
+a_disps = np.linspace(0.0, 0.2, 6)
+betas = [0.2]
 a_disp = a_disps[task_id]
 
 channel_gamma = 0
