@@ -34,7 +34,7 @@ import numpy as np
 from gkp_env import GKP_Env
 
 
-def train(beta, channel_gamma, seed):
+def train(beta, channel_gamma, seed, a_disp=0):
 
     is_fork = multiprocessing.get_start_method() == "fork"
     device = (
@@ -50,7 +50,7 @@ def train(beta, channel_gamma, seed):
         beta=beta,
         channel_gamma=channel_gamma,
         channel_l_max=8,
-        a_disp=0,
+        a_disp=a_disp,
     )
 
     """
@@ -91,7 +91,7 @@ def train(beta, channel_gamma, seed):
     """
     seed = seed
     # seed = int(torch.empty((), dtype=torch.int64).random_().item())
-    run_dir = f"logs/gkp/seed{seed}_{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}_gamma_{channel_gamma:.3f}_beta_{beta:.3f}"
+    run_dir = f"logs/gkp/seed{seed}_{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}_gamma_{channel_gamma:.3f}_beta_{beta:.3f}_a={base_env.a_disp}"
 
     os.makedirs(run_dir, exist_ok=True)
 
