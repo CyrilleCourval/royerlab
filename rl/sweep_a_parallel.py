@@ -1,5 +1,4 @@
 import sys
-import os
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
@@ -13,13 +12,13 @@ seed = int(torch.empty((), dtype=torch.int64).random_().item())
 
 a_disps = np.linspace(0.0, 0.2, 6)
 betas = [0.2]
-a_disp = a_disps[task_id]
+beta = betas[task_id]
 
 channel_gamma = 0
 
 fig, ax = plt.subplots()
 stats = []
-for beta in betas:
+for a_disp in a_disps:
     rewards, helstrom = train(
         beta=beta, channel_gamma=channel_gamma, seed=seed, a_disp=a_disp
     )
