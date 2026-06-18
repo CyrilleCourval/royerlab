@@ -223,17 +223,23 @@ class GKP_Env(EnvBase):
         prob1 = torch.stack([p1g[..., 0], p1e[..., 0]], dim=-1)  # [batch, 2]
 
         # meas = 0 -> |g>, meas = 1 -> |e>
-        meas0 = torch.multinomial(prob0, num_samples=1, replacement=True)[..., 0]
-        meas1 = torch.multinomial(prob1, num_samples=1, replacement=True)[..., 0]
+        meas0 = torch.multinomial(prob0, num_samples=1, replacement=True)[..., 0].to(
+            torch.bool
+        )
+        meas1 = torch.multinomial(prob1, num_samples=1, replacement=True)[..., 0].to(
+            torch.bool
+        )
 
+        # marche pas si rho mixte, utiliser projecteur
+        # attention à la trace pour normaliser
         rho_post0 = rho_out0_post_g.clone()
-        rho_post0[meas0 == 1] = rho_out0_post_e[meas0 == 1]
+        rho_post0[meas0] = rho_out0_post_e[meas0]
 
         rho_post1 = rho_out1_post_g.clone()
-        rho_post1[meas1 == 1] = rho_out1_post_e[meas1 == 1]
+        rho_post1[meas1] = rho_out1_post_e[meas1]
 
-        self.rho_in0 = self.rand_disp_channel(rho=rho_post0)
-        self.rho_in1 = self.rand_disp_channel(rho=rho_post1)
+        self.rho_in0 = self.loss_channel(rho_post0)
+        self.rho_in1 = self.loss_channel(rho_post1)
 
         self.obs[..., 0] = meas0.to(torch.float32)
         self.obs[..., 1] = meas1.to(torch.float32)
@@ -264,3 +270,10 @@ class GKP_Env(EnvBase):
 
 
 # <0Lerror|0L>
+# rajouter erreur chaque step
+# possibilité de rajouter des contraintes sur l'état final de l'oscillateur
+# possibilité de rajouter un autre opérateur dans le step (perte photon à chaque step?)
+# possibilité de rajouter des erreurs sur l'état initial de l'ancilla
+# "" qudit au lieu de qubit |0 1 2> oscillateur (ben brock)
+# faire varier T
+# observation après n steps (à place de chaque step) Baptiste tres intéressé
