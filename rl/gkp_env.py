@@ -110,13 +110,7 @@ class GKP_Env(EnvBase):
             dtype=torch.complex128,
             device=self.device,
         )
-        # Peut-être prendre la probabilité d'avoir qubit en |g> ou en |e> ?
-        # self.obs_update = [p_g, p_e] à place de [0, 1]
-        self.obs_update = torch.tensor(
-            [0.0, 1.0], dtype=torch.float32, device=self.device
-        )
-        self.obs_reset = torch.zeros(1, dtype=torch.float32, device=self.device)
-        self.obs_reset[0] = 1.0
+        self.obs_reset = torch.zeros(2, dtype=torch.float32, device=self.device)
 
         self.qubit_state_reset = torch.zeros(
             2, dtype=torch.complex128, device=self.device
@@ -153,7 +147,7 @@ class GKP_Env(EnvBase):
 
     def _make_spec(self):
         self.observation_spec = Composite(
-            observation=Unbounded(shape=(1,), dtype=torch.float32),
+            observation=Unbounded(shape=(2,), dtype=torch.float32),
         )
         self.action_spec = Unbounded(shape=(4,), dtype=torch.float32)
         self.reward_spec = Unbounded(shape=(1,), dtype=torch.float32)
@@ -168,7 +162,7 @@ class GKP_Env(EnvBase):
         ).clone()
 
         self.t = 0
-        self.obs = torch.broadcast_to(self.obs_reset, (*batch, 1)).clone()
+        self.obs = torch.broadcast_to(self.obs_reset, (*batch, 2)).clone()
 
         return TensorDict(
             {"observation": self.obs.clone()},
@@ -178,8 +172,8 @@ class GKP_Env(EnvBase):
 
     def _step(self, tensordict):
         batch = tensordict.batch_size
-        if self.obs.shape != (*batch, 1):
-            self.obs = torch.broadcast_to(self.obs_reset, (*batch, 1)).clone()
+        if self.obs.shape != (*batch, 2):
+            self.obs = torch.broadcast_to(self.obs_reset, (*batch, 2)).clone()
         action = tensordict["action"]  # [*batch, 4]
         # action = torch.zeros_like(action)
 
@@ -212,16 +206,40 @@ class GKP_Env(EnvBase):
 
         rho_out0 = U @ self.rho_in0 @ U.conj().mT
         rho_out1 = U @ self.rho_in1 @ U.conj().mT
-        self.rho_in0 = self.rand_disp_channel(rho=rho_out0)
-        self.rho_in1 = self.rand_disp_channel(rho=rho_out1)
 
-        # comment intégrer mesure qubit dans one hot encoding? augmenter dimension?
-        self.obs[..., 0] = float(self.t)
+        # probs to measure the qubit in |g> or |e> knowing the osc is in |0_L> or |1_L>
+        p0g = (self.Pg_q @ rho_out0)[..., self.idx, self.idx].sum(-1, keepdim=True).real
+        p0e = (self.Pe_q @ rho_out0)[..., self.idx, self.idx].sum(-1, keepdim=True).real
+        p1g = (self.Pg_q @ rho_out1)[..., self.idx, self.idx].sum(-1, keepdim=True).real
+        p1e = (self.Pe_q @ rho_out1)[..., self.idx, self.idx].sum(-1, keepdim=True).real
+
+        rho_out0_post_g = (self.Pg_q @ rho_out0 @ self.Pg_q) / (p0g[..., None] + 1e-15)
+        rho_out0_post_e = (self.Pe_q @ rho_out0 @ self.Pe_q) / (p0e[..., None] + 1e-15)
+        rho_out1_post_g = (self.Pg_q @ rho_out1 @ self.Pg_q) / (p1g[..., None] + 1e-15)
+        rho_out1_post_e = (self.Pe_q @ rho_out1 @ self.Pe_q) / (p1e[..., None] + 1e-15)
+
+        # Measurement
+        prob0 = torch.stack([p0g[..., 0], p0e[..., 0]], dim=-1)  # [batch, 2]
+        prob1 = torch.stack([p1g[..., 0], p1e[..., 0]], dim=-1)  # [batch, 2]
+
+        # meas = 0 -> |g>, meas = 1 -> |e>
+        meas0 = torch.multinomial(prob0, num_samples=1, replacement=True)[..., 0]
+        meas1 = torch.multinomial(prob1, num_samples=1, replacement=True)[..., 0]
+
+        rho_post0 = rho_out0_post_g.clone()
+        rho_post0[meas0 == 1] = rho_out0_post_e[meas0 == 1]
+
+        rho_post1 = rho_out1_post_g.clone()
+        rho_post1[meas1 == 1] = rho_out1_post_e[meas1 == 1]
+
+        self.rho_in0 = self.rand_disp_channel(rho=rho_post0)
+        self.rho_in1 = self.rand_disp_channel(rho=rho_post1)
+
+        self.obs[..., 0] = meas0.to(torch.float32)
+        self.obs[..., 1] = meas1.to(torch.float32)
         self.t += 1
 
-        p00 = (self.Pg_q @ rho_out0)[..., self.idx, self.idx].sum(-1, keepdim=True).real
-        p11 = (self.Pe_q @ rho_out1)[..., self.idx, self.idx].sum(-1, keepdim=True).real
-        correct = 0.5 * (p00 + p11)
+        correct = 0.5 * (p0g + p1e)
 
         done = torch.zeros(*batch, 1, dtype=torch.bool, device=self.device)
         done[..., 0] = self.t >= self.T
@@ -246,5 +264,3 @@ class GKP_Env(EnvBase):
 
 
 # <0Lerror|0L>
-env = GKP_Env()
-check_env_specs(env)
