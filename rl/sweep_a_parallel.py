@@ -11,7 +11,7 @@ seed = int(torch.empty((), dtype=torch.int64).random_().item())
 
 a_disps = np.linspace(0.0, 0.2, 6)
 beta = 0.2
-channel_gamma = 0
+channel_gamma = 0.1
 
 os.makedirs("figures", exist_ok=True)
 
