@@ -34,7 +34,7 @@ import numpy as np
 from gkp_env import GKP_Env
 
 
-def train(beta, channel_gamma, seed, a_disp=0):
+def train(beta, channel_gamma, seed):
 
     is_fork = multiprocessing.get_start_method() == "fork"
     device = (
@@ -50,7 +50,7 @@ def train(beta, channel_gamma, seed, a_disp=0):
         beta=beta,
         channel_gamma=channel_gamma,
         channel_l_max=8,
-        a_disp=a_disp,
+        a_disp=0.5,
         eps_ancilla=0.1,
     )
 
