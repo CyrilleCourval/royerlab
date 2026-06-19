@@ -32,6 +32,7 @@ class GKP_Env(EnvBase):
         channel_gamma=0.1,
         channel_l_max=8,
         a_disp=1,
+        eps_ancilla=0,
     ):
         super().__init__(device=device, batch_size=None)
         self.gen_params(
@@ -42,6 +43,7 @@ class GKP_Env(EnvBase):
             channel_gamma=channel_gamma,
             channel_l_max=channel_l_max,
             a_disp=a_disp,
+            eps_ancilla=eps_ancilla,
         )
         self._make_spec()
         if seed is None:
@@ -57,6 +59,7 @@ class GKP_Env(EnvBase):
         channel_gamma=0.1,
         channel_l_max=8,
         a_disp=0,
+        eps_ancilla=0,
     ) -> TensorDictBase:
         self.N = N
         self.T = T
@@ -65,6 +68,7 @@ class GKP_Env(EnvBase):
         self.channel_gamma = channel_gamma
         self.channel_l_max = channel_l_max
         self.a_disp = a_disp
+        self.eps_ancilla = eps_ancilla
 
         idx_for_a = torch.arange(1, self.N, device=self.device).float()
         a = torch.diag(torch.sqrt(idx_for_a), 1).to(torch.complex128)
@@ -100,6 +104,11 @@ class GKP_Env(EnvBase):
         self.P0[0, 0] = 1.0
         self.P1[1, 1] = 1.0
 
+        if eps_ancilla > 0:
+            rho_q_ancilla = (1 - eps_ancilla) * self.P0 + eps_ancilla * self.P1
+        else:
+            rho_q_ancilla = self.P0
+
         self.coeffs0 = torch.as_tensor(
             gkp_coeffs_n_0(self.N - 1, j_max=j_max, beta=beta),
             dtype=torch.complex128,
@@ -112,22 +121,23 @@ class GKP_Env(EnvBase):
         )
         self.obs_reset = torch.zeros(2, dtype=torch.float32, device=self.device)
 
-        self.qubit_state_reset = torch.zeros(
-            2, dtype=torch.complex128, device=self.device
-        )
-        self.qubit_state_reset[0] = 1.0
+        # self.qubit_state_reset = torch.zeros(
+        #     2, dtype=torch.complex128, device=self.device
+        # )
+        # self.qubit_state_reset[0] = 1.0
 
         osc_state_reset0 = self.coeffs0 / torch.linalg.norm(self.coeffs0, keepdim=True)
         osc_state_reset1 = self.coeffs1 / torch.linalg.norm(self.coeffs1, keepdim=True)
 
-        psi0 = torch.kron(osc_state_reset0, self.qubit_state_reset)[
-            ..., None
-        ]  # [2N, 1]
-        psi1 = torch.kron(osc_state_reset1, self.qubit_state_reset)[
-            ..., None
-        ]  # [2N, 1]
-        self.rho0_reset = psi0 @ psi0.conj().mT
-        self.rho1_reset = psi1 @ psi1.conj().mT
+        rho_osc0 = (
+            osc_state_reset0[..., None] @ osc_state_reset0[..., None].conj().mT
+        )  # [N, N]
+        rho_osc1 = (
+            osc_state_reset1[..., None] @ osc_state_reset1[..., None].conj().mT
+        )  # [N, N]
+
+        self.rho0_reset = torch.kron(rho_osc0, rho_q_ancilla)  # [2N, 2N]
+        self.rho1_reset = torch.kron(rho_osc1, rho_q_ancilla)  # [2N, 2N]
 
         self.rho0_reset = self.loss_channel(self.rho0_reset)
         self.rho1_reset = self.loss_channel(self.rho1_reset)
