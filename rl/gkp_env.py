@@ -269,7 +269,7 @@ class GKP_Env(EnvBase):
         self.seed = seed
 
 
-# <0Lerror|0L>
+# <0Lerror|0L> devrait être 0?
 # rajouter erreur chaque step
 # possibilité de rajouter des contraintes sur l'état final de l'oscillateur
 # possibilité de rajouter un autre opérateur dans le step (perte photon à chaque step?)
