@@ -212,8 +212,8 @@ def train(beta, channel_gamma, seed):
         adv_mean = tensordict_data["advantage"].mean().item()
         adv_std = tensordict_data["advantage"].std().item()
         for _ in range(10):
-            data_view = tensordict_data.reshape(-1)
-            loss_vals = loss_module(data_view.to(device))
+            # data_view = tensordict_data.reshape(-1)
+            loss_vals = loss_module(tensordict_data.to(device))
             loss_value = (
                 loss_vals["loss_objective"]
                 + loss_vals["loss_critic"]

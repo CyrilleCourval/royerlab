@@ -17,9 +17,7 @@ stats = []
 try:
     for ax, gamma in zip(axes, gammas):
         for beta in betas:
-            rewards, helstrom = train(
-                beta=beta, channel_gamma=gamma, seed=seed, a_disp=0
-            )
+            rewards, helstrom = train(beta=beta, channel_gamma=gamma, seed=seed)
             (line,) = ax.plot(rewards, label=f"beta={beta:.1f}")
             color = line.get_color()
             ax.axhline(helstrom, linestyle=":", color=color)
