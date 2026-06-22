@@ -186,10 +186,10 @@ class GKP_Env(EnvBase):
         action = tensordict["action"]  # [*batch, 4]
         # action = torch.zeros_like(action)
 
-        theta = action[..., 0] * torch.pi
-        phi = action[..., 1] * torch.pi
-        beta_re = action[..., 2][..., None, None] * 2
-        beta_im = action[..., 3][..., None, None] * 2
+        theta = torch.tanh(action[..., 0]) * torch.pi
+        phi = torch.tanh(action[..., 1]) * torch.pi
+        beta_re = action[..., 2][..., None, None]
+        beta_im = action[..., 3][..., None, None]
 
         c = torch.cos(theta / 2)
         s = torch.sin(theta / 2)
@@ -239,8 +239,6 @@ class GKP_Env(EnvBase):
             torch.bool
         )
 
-        # marche pas si rho mixte, utiliser projecteur
-        # attention à la trace pour normaliser
         rho_post0 = rho_out0_post_g.clone()
         rho_post0[meas0] = rho_out0_post_e[meas0]
 
@@ -253,6 +251,7 @@ class GKP_Env(EnvBase):
         meas_observed = torch.where(self.label[..., 0], meas1, meas0)
 
         self.obs[..., 0] = meas_observed.to(torch.float32)
+        # self.obs[..., 1] = meas1.to(torch.float32)
         self.t += 1
 
         correct = torch.where(self.label[..., 0], p1e, p0g)

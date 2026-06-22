@@ -45,12 +45,12 @@ def train(beta, channel_gamma, seed):
     base_env = GKP_Env(
         device=device,
         N=60,
-        T=3,
+        T=10,
         j_max=5,
         beta=beta,
         channel_gamma=channel_gamma,
         channel_l_max=8,
-        a_disp=0,
+        a_disp=0.5,
         eps_ancilla=0,
     )
 
@@ -152,6 +152,7 @@ def train(beta, channel_gamma, seed):
         safe=True,
         # we'll need the log-prob for the numerator of the importance weights
     )
+    # maybe detach value net
     value_net = nn.Sequential(
         nn.Linear(num_cells, num_cells, device=device),
         nn.ReLU(),
@@ -212,7 +213,8 @@ def train(beta, channel_gamma, seed):
         adv_mean = tensordict_data["advantage"].mean().item()
         adv_std = tensordict_data["advantage"].std().item()
         for _ in range(10):
-            loss_vals = loss_module(tensordict_data.to(device))
+            data_view = tensordict_data.reshape(-1)
+            loss_vals = loss_module(data_view.to(device))
             loss_value = (
                 loss_vals["loss_objective"]
                 + loss_vals["loss_critic"]
