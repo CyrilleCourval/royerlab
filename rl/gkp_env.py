@@ -260,18 +260,18 @@ class GKP_Env(EnvBase):
         self.t += 1
 
         rho_post_np = rho_post.detach().cpu().numpy()
-        rho_osc = torch.from_numpy(
-            dq.to_numpy(
-                dq.ptrace(
-                    dq.asqarray(rho_post_np, dims=(self.N, 2)),
-                    keep=0,
-                )
+        rho_osc_np = dq.to_numpy(
+            dq.ptrace(
+                dq.asqarray(rho_post_np, dims=(self.N, 2)),
+                keep=0,
             )
-        ).to(dtype=torch.complex128, device=self.device)
+        ).copy()
 
-        meas_fid = torch.where(self.label, pg, pe)
+        rho_osc = torch.tensor(rho_osc_np, dtype=torch.complex128, device=self.device)
+
+        meas_fid = torch.where(self.label[..., 0], pg, pe)
         osc_fid = torch.where(
-            self.label,
+            self.label[..., 0],
             (
                 self.osc_state_reset0[..., None].conj().mT
                 @ rho_osc
@@ -286,9 +286,7 @@ class GKP_Env(EnvBase):
 
         done = torch.zeros(*batch, 1, dtype=torch.bool, device=self.device)
         done[..., 0] = self.t >= self.T
-        reward = (
-            0.5 * (meas_fid[..., 0] + osc_fid[..., 0]).to(torch.float32)
-        ) * done.float()
+        reward = (0.5 * (meas_fid + osc_fid[..., 0]).to(torch.float32))
 
         out = TensorDict(
             {

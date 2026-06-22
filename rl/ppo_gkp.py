@@ -50,7 +50,7 @@ def train(beta, channel_gamma, seed):
         beta=beta,
         channel_gamma=channel_gamma,
         channel_l_max=8,
-        a_disp=0.5,
+        a_disp=0,
         eps_ancilla=0.1,
     )
 
@@ -247,7 +247,6 @@ def train(beta, channel_gamma, seed):
     writer.flush()
     writer.close()
 
-    print((torch.trace(base_env.rho_in0).real).item())
-    print((torch.trace(base_env.rho_in1).real).item())
+    print((torch.trace(base_env.rho_in).real).item())
 
     return np.array(logs["reward"]), base_env.helstrom_success.item()

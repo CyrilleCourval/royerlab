@@ -4,7 +4,7 @@
 #SBATCH --time=04:00:00
 #SBATCH --partition=iq-royer-gpu
 #SBATCH --cpus-per-task=1
-#SBATCH --mem=2G
+#SBATCH --mem=3G
 #SBATCH --gpus=1
 #SBATCH --output=/net/nfs-iq/data/cyrille/output/sweep-%A_%a.out
 
