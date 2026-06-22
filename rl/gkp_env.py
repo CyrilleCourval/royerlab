@@ -286,8 +286,8 @@ class GKP_Env(EnvBase):
 
         done = torch.zeros(*batch, 1, dtype=torch.bool, device=self.device)
         done[..., 0] = self.t >= self.T
-        reward = (0.5 * (meas_fid + osc_fid[..., 0]).to(torch.float32))
-
+        # reward = (0.5 * (meas_fid + osc_fid[..., 0]).to(torch.float32))
+        reward = meas_fid.to(torch.float32) * done.float()
         out = TensorDict(
             {
                 "observation": self.obs.clone(),

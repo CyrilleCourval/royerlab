@@ -11,8 +11,11 @@ task_id = int(sys.argv[1])  # get the value of the $SLURM_ARRAY_TASK_ID
 
 seed = int(torch.empty((), dtype=torch.int64).random_().item())
 
-gammas = np.linspace(0, 0.1, 6)
-betas = np.linspace(0.1, 0.8, 6)
+# gammas = np.linspace(0, 0.1, 6)
+# betas = np.linspace(0.1, 0.8, 6)
+gammas = [0]
+betas = [0.1]
+
 gamma = gammas[task_id]
 
 os.makedirs("figures", exist_ok=True)
