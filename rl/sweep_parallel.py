@@ -33,11 +33,11 @@ ax.set_title(f"gamma={gamma:.3f}")
 ax.set_xlabel("epoch")
 ax.set_ylabel("reward")
 ax.legend()
-fig.savefig(
-    f"figures/gamma_{gamma:.3f}_{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}.pdf",
-    bbox_inches="tight",
-)
-plt.close(fig)
+# fig.savefig(
+#     f"figures/gamma_{gamma:.3f}_{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}.pdf",
+#     bbox_inches="tight",
+# )
+# plt.close(fig)
 
 for s in stats:
     print(s)

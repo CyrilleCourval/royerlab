@@ -45,13 +45,13 @@ def train(beta, channel_gamma, seed):
     base_env = GKP_Env(
         device=device,
         N=60,
-        T=10,
+        T=3,
         j_max=5,
         beta=beta,
         channel_gamma=channel_gamma,
         channel_l_max=8,
         a_disp=0,
-        eps_ancilla=0.1,
+        eps_ancilla=0,
     )
 
     """
@@ -66,7 +66,7 @@ def train(beta, channel_gamma, seed):
     Data collection parameters
     """
     batch = 64
-    num_epochs = 250
+    num_epochs = 1000
     total_frames = num_epochs * batch
 
     """
@@ -137,7 +137,7 @@ def train(beta, channel_gamma, seed):
             nn.Linear(num_cells, num_cells, device=device),
             nn.ReLU(),
             nn.Linear(num_cells, 2 * env.action_spec.shape[-1], device=device),
-            NormalParamExtractor(scale_mapping="biased_softplus_0.1"),
+            NormalParamExtractor(scale_mapping="biased_softplus_1.0"),
         ),
         in_keys=["hidden"],
         out_keys=["loc", "scale"],
@@ -212,7 +212,6 @@ def train(beta, channel_gamma, seed):
         adv_mean = tensordict_data["advantage"].mean().item()
         adv_std = tensordict_data["advantage"].std().item()
         for _ in range(10):
-            # data_view = tensordict_data.reshape(-1)
             loss_vals = loss_module(tensordict_data.to(device))
             loss_value = (
                 loss_vals["loss_objective"]
@@ -247,6 +246,7 @@ def train(beta, channel_gamma, seed):
     writer.flush()
     writer.close()
 
-    print((torch.trace(base_env.rho_in).real).item())
+    print((torch.trace(base_env.rho_in0).real).item())
+    print((torch.trace(base_env.rho_in1).real).item())
 
     return np.array(logs["reward"]), base_env.helstrom_success.item()
