@@ -158,6 +158,7 @@ class GKP_Env(EnvBase):
     def _make_spec(self):
         self.observation_spec = Composite(
             observation=Unbounded(shape=(1,), dtype=torch.float32),
+            actions_for_rnn=Unbounded(shape=(4,), dtype=torch.float32),
         )
         self.action_spec = Unbounded(shape=(4,), dtype=torch.float32)
         self.reward_spec = Unbounded(shape=(1,), dtype=torch.float32)
@@ -174,7 +175,10 @@ class GKP_Env(EnvBase):
         self.t = 0
         self.obs = torch.broadcast_to(self.obs_reset, (*batch, 1)).clone()
         return TensorDict(
-            {"observation": self.obs.clone()},
+            {
+                "observation": self.obs.clone(),
+                "actions_for_rnn": torch.zeros((*batch, *self.action_spec.shape)),
+            },
             batch_size=batch,
             device=self.device,
         )
@@ -231,6 +235,12 @@ class GKP_Env(EnvBase):
         prob0 = torch.stack([p0g[..., 0], p0e[..., 0]], dim=-1)  # [batch, 2]
         prob1 = torch.stack([p1g[..., 0], p1e[..., 0]], dim=-1)  # [batch, 2]
 
+        sum0 = (prob0.clamp(min=0.0)).sum(-1, keepdim=True) + 1e-12
+        sum1 = (prob1.clamp(min=0.0)).sum(-1, keepdim=True) + 1e-12
+
+        prob0 = prob0 / sum0
+        prob1 = prob1 / sum1
+
         # meas = 0 -> |g>, meas = 1 -> |e>
         meas0 = torch.multinomial(prob0, num_samples=1, replacement=True)[..., 0].to(
             torch.bool
@@ -245,24 +255,23 @@ class GKP_Env(EnvBase):
         rho_post1 = rho_out1_post_g.clone()
         rho_post1[meas1] = rho_out1_post_e[meas1]
 
-        self.rho_in0 = self.loss_channel(rho_post0)
-        self.rho_in1 = self.loss_channel(rho_post1)
+        self.rho_in0 = rho_post0
+        self.rho_in1 = rho_post1
 
         meas_observed = torch.where(self.label[..., 0], meas1, meas0)
 
-        self.obs[..., 0] = meas_observed.to(torch.float32)
-        # self.obs[..., 1] = meas1.to(torch.float32)
-        self.t += 1
+        self.obs[..., 0] = 0.0
 
-        correct = torch.where(self.label[..., 0], p1e, p0g)
+        self.t += 1
 
         done = torch.zeros(*batch, 1, dtype=torch.bool, device=self.device)
         done[..., 0] = self.t >= self.T
-        reward = (correct * done.float()).to(torch.float32)
+        reward = 0.5 * (p0g + p1e).to(torch.float32)
 
         out = TensorDict(
             {
                 "observation": self.obs.clone(),
+                "actions_for_rnn": action,
                 "reward": reward,
                 "done": done,
                 "terminated": done,

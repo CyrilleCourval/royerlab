@@ -35,6 +35,20 @@ from gkp_env import GKP_Env
 
 
 def train(beta, channel_gamma, seed):
+    class ApplyFunc(torch.nn.Module):
+
+        def __init__(self, func, *func_args, **func_kwargs):
+            super().__init__()
+            self.func = func
+            self.func_args = func_args
+            self.func_kwargs = func_kwargs
+
+        def forward(self, *x: torch.Tensor) -> torch.Tensor:
+            """Apply the module on the input."""
+            if len(x) == 1:
+                return self.func(x[0], *self.func_args, **self.func_kwargs)
+            else:
+                return self.func(x, *self.func_args, **self.func_kwargs)
 
     is_fork = multiprocessing.get_start_method() == "fork"
     device = (
@@ -50,23 +64,23 @@ def train(beta, channel_gamma, seed):
         beta=beta,
         channel_gamma=channel_gamma,
         channel_l_max=8,
-        a_disp=0.5,
+        a_disp=0,
         eps_ancilla=0,
     )
 
     """
     Define hyperparameters
     """
-    num_cells = 256  # number of cells in each layer i.e. output dim.
-    lr = 1e-3
+    num_cells = 512  # number of cells in each layer i.e. output dim.
+    lr = 1e-5
     max_grad_norm = 0.1
-    critic_coeff = 0.01
+    critic_coeff = 0.5
 
     """
     Data collection parameters
     """
-    batch = 64
-    num_epochs = 1000
+    batch = 100
+    num_epochs = 700
     total_frames = num_epochs * batch
 
     """
@@ -77,7 +91,7 @@ def train(beta, channel_gamma, seed):
     )
     gamma = 0.99
     lmbda = 0.95
-    entropy_eps = 0.001
+    entropy_eps = 0.0001
 
     t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
     env = TransformedEnv(
@@ -121,12 +135,17 @@ def train(beta, channel_gamma, seed):
         json.dump(config, f, indent=2)
 
     writer = SummaryWriter(run_dir)
+    cat_last = ApplyFunc(torch.cat, dim=-1)
+    in_layer = TensorDictModule(
+        cat_last, ["observation", "actions_for_rnn"], ["cat_in"]
+    )
 
     lstm_module = LSTMModule(
-        input_size=env.observation_spec["observation"].shape[-1],
+        input_size=env.observation_spec["observation"].shape[-1]
+        + env.action_spec.shape[-1],
         hidden_size=num_cells,
         device=device,
-        in_keys=["observation", "recurrent_key_h", "recurrent_key_c"],
+        in_keys=["cat_in", "recurrent_key_h", "recurrent_key_c"],
         out_keys=["hidden", ("next", "recurrent_key_h"), ("next", "recurrent_key_c")],
     )
 
@@ -164,7 +183,8 @@ def train(beta, channel_gamma, seed):
         module=value_net,
         in_keys=["hidden"],
     )
-    actor_value_module = ActorValueOperator(lstm_module, policy_module, value_module)
+    common = TensorDictSequential(in_layer, lstm_module)
+    actor_value_module = ActorValueOperator(common, policy_module, value_module)
     policy_module = actor_value_module.get_policy_operator()
     value_module = actor_value_module.get_value_operator()
 
@@ -175,7 +195,7 @@ def train(beta, channel_gamma, seed):
         max_frames_per_traj=base_env.T,
         total_frames=total_frames * base_env.T,
         split_trajs=True,
-        reset_at_each_iter=False,
+        reset_at_each_iter=True,
         device=device,
         postproc=t.inv,
     )
@@ -187,6 +207,7 @@ def train(beta, channel_gamma, seed):
         device=device,
         deactivate_vmap=True,
     )
+    # advantage_module.set_keys(reward="reward_to_go")
     loss_module = ClipPPOLoss(
         actor_network=policy_module,
         critic_network=value_module,
@@ -196,7 +217,7 @@ def train(beta, channel_gamma, seed):
         # these keys match by default but we set this for completeness
         critic_coeff=critic_coeff,
         loss_critic_type="smooth_l1",
-        normalize_advantage=True,
+        normalize_advantage=False,
     )
 
     optim = torch.optim.Adam(loss_module.parameters(), lr)
@@ -230,6 +251,7 @@ def train(beta, channel_gamma, seed):
         print(
             f"iter {i} | reward: {train_reward:.4f} | advantage_mean: {adv_mean:.4f} | advantage_std: {adv_std:.4f} | scale_mean: {td["scale"].mean().item():.4f}"
         )
+        print(tensordict_data[0]["recurrent_key_h"].norm())
         lr_val = optim.param_groups[0]["lr"]
         logs["reward"].append(train_reward)
         logs["lr"].append(lr_val)
