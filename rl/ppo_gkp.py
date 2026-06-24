@@ -71,8 +71,8 @@ def train(beta, channel_gamma, seed):
     """
     Define hyperparameters
     """
-    num_cells = 512  # number of cells in each layer i.e. output dim.
-    lr = 1e-5
+    num_cells = 256  # number of cells in each layer i.e. output dim.
+    lr = 1e-3
     max_grad_norm = 0.1
     critic_coeff = 0.5
 
@@ -91,7 +91,7 @@ def train(beta, channel_gamma, seed):
     )
     gamma = 0.99
     lmbda = 0.95
-    entropy_eps = 0.0001
+    entropy_eps = 0.0
 
     t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
     env = TransformedEnv(
@@ -217,7 +217,7 @@ def train(beta, channel_gamma, seed):
         # these keys match by default but we set this for completeness
         critic_coeff=critic_coeff,
         loss_critic_type="smooth_l1",
-        normalize_advantage=False,
+        normalize_advantage=True,
     )
 
     optim = torch.optim.Adam(loss_module.parameters(), lr)
@@ -230,6 +230,9 @@ def train(beta, channel_gamma, seed):
 
     for i, tensordict_data in enumerate(collector):
         td = policy_module(env.reset())
+        print(tensordict_data["next", "reward"][0, :, 0])
+        print(tensordict_data["next", "reward"].sum())
+        print(tensordict_data["is_init"].sum())
         advantage_module(tensordict_data)
         adv_mean = tensordict_data["advantage"].mean().item()
         adv_std = tensordict_data["advantage"].std().item()
@@ -251,7 +254,6 @@ def train(beta, channel_gamma, seed):
         print(
             f"iter {i} | reward: {train_reward:.4f} | advantage_mean: {adv_mean:.4f} | advantage_std: {adv_std:.4f} | scale_mean: {td["scale"].mean().item():.4f}"
         )
-        print(tensordict_data[0]["recurrent_key_h"].norm())
         lr_val = optim.param_groups[0]["lr"]
         logs["reward"].append(train_reward)
         logs["lr"].append(lr_val)
