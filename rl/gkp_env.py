@@ -119,7 +119,7 @@ class GKP_Env(EnvBase):
             dtype=torch.complex128,
             device=self.device,
         )
-        self.obs_reset = torch.zeros(1, dtype=torch.float32, device=self.device)
+        self.obs_reset = torch.zeros(2, dtype=torch.float32, device=self.device)
 
         # self.qubit_state_reset = torch.zeros(
         #     2, dtype=torch.complex128, device=self.device
@@ -157,7 +157,7 @@ class GKP_Env(EnvBase):
 
     def _make_spec(self):
         self.observation_spec = Composite(
-            observation=Unbounded(shape=(1,), dtype=torch.float32),
+            observation=Unbounded(shape=(2,), dtype=torch.float32),
             actions_for_rnn=Unbounded(shape=(4,), dtype=torch.float32),
         )
         self.action_spec = Unbounded(shape=(4,), dtype=torch.float32)
@@ -173,7 +173,7 @@ class GKP_Env(EnvBase):
         ).clone()
         self.label = torch.randint(0, 2, (*batch, 1, 1), device=self.device).bool()
         self.t = 0
-        self.obs = torch.broadcast_to(self.obs_reset, (*batch, 1)).clone()
+        self.obs = torch.broadcast_to(self.obs_reset, (*batch, 2)).clone()
         return TensorDict(
             {
                 "observation": self.obs.clone(),
@@ -185,8 +185,8 @@ class GKP_Env(EnvBase):
 
     def _step(self, tensordict):
         batch = tensordict.batch_size
-        if self.obs.shape != (*batch, 1):
-            self.obs = torch.broadcast_to(self.obs_reset, (*batch, 1)).clone()
+        if self.obs.shape != (*batch, 2):
+            self.obs = torch.broadcast_to(self.obs_reset, (*batch, 2)).clone()
         action = tensordict["action"]  # [*batch, 4]
         # action = torch.zeros_like(action)
 
@@ -260,13 +260,11 @@ class GKP_Env(EnvBase):
 
         meas_observed = torch.where(self.label[..., 0], meas1, meas0)
 
-        self.obs[..., 0] = 0.0
-
         self.t += 1
 
         done = torch.zeros(*batch, 1, dtype=torch.bool, device=self.device)
         done[..., 0] = self.t >= self.T
-        reward = 0.5 * (p0g + p1e).to(torch.float32)
+        reward = done.float() * (0.5 * (p0g + p1e).to(torch.float32))
 
         out = TensorDict(
             {

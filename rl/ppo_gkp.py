@@ -8,6 +8,7 @@ import torch
 from tensordict.nn import TensorDictModule, TensorDictSequential
 from tensordict.nn.distributions import NormalParamExtractor
 from torch import nn
+from torchrl.modules import set_recurrent_mode
 
 from torchrl.collectors import SyncDataCollector
 from torchrl.envs import (
@@ -36,6 +37,7 @@ from gkp_env import GKP_Env
 
 def train(beta, channel_gamma, seed):
     class ApplyFunc(torch.nn.Module):
+        """A module that applies a function on the input during forward."""
 
         def __init__(self, func, *func_args, **func_kwargs):
             super().__init__()
@@ -72,15 +74,15 @@ def train(beta, channel_gamma, seed):
     Define hyperparameters
     """
     num_cells = 256  # number of cells in each layer i.e. output dim.
-    lr = 1e-3
+    lr = 1e-4
     max_grad_norm = 0.1
-    critic_coeff = 0.5
+    critic_coeff = 0.1
 
     """
     Data collection parameters
     """
     batch = 100
-    num_epochs = 700
+    num_epochs = 500
     total_frames = num_epochs * batch
 
     """
@@ -89,9 +91,9 @@ def train(beta, channel_gamma, seed):
     clip_epsilon = (
         0.1  # clip value for PPO loss: see the equation in the intro for more context.
     )
-    gamma = 0.99
-    lmbda = 0.95
-    entropy_eps = 0.0
+    gamma = 1.0
+    lmbda = 0.0
+    entropy_eps = 0.001
 
     t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
     env = TransformedEnv(
@@ -139,7 +141,7 @@ def train(beta, channel_gamma, seed):
     in_layer = TensorDictModule(
         cat_last, ["observation", "actions_for_rnn"], ["cat_in"]
     )
-
+    # input = observation + previous action + hidden state
     lstm_module = LSTMModule(
         input_size=env.observation_spec["observation"].shape[-1]
         + env.action_spec.shape[-1],
@@ -156,7 +158,7 @@ def train(beta, channel_gamma, seed):
             nn.Linear(num_cells, num_cells, device=device),
             nn.ReLU(),
             nn.Linear(num_cells, 2 * env.action_spec.shape[-1], device=device),
-            NormalParamExtractor(scale_mapping="biased_softplus_1.0"),
+            NormalParamExtractor(scale_mapping="biased_softplus_0.1"),
         ),
         in_keys=["hidden"],
         out_keys=["loc", "scale"],
@@ -173,8 +175,6 @@ def train(beta, channel_gamma, seed):
     )
     # maybe detach value net
     value_net = nn.Sequential(
-        nn.Linear(num_cells, num_cells, device=device),
-        nn.ReLU(),
         nn.Linear(num_cells, num_cells, device=device),
         nn.ReLU(),
         nn.Linear(num_cells, 1, device=device),
@@ -197,7 +197,7 @@ def train(beta, channel_gamma, seed):
         split_trajs=True,
         reset_at_each_iter=True,
         device=device,
-        postproc=t.inv,
+        postproc=None,
     )
     advantage_module = GAE(
         gamma=gamma,
@@ -206,6 +206,11 @@ def train(beta, channel_gamma, seed):
         average_gae=False,
         device=device,
         deactivate_vmap=True,
+    )
+    advantage_module.set_keys(
+        reward="reward",
+        done="done",
+        terminated="terminated",
     )
     # advantage_module.set_keys(reward="reward_to_go")
     loss_module = ClipPPOLoss(
@@ -230,24 +235,21 @@ def train(beta, channel_gamma, seed):
 
     for i, tensordict_data in enumerate(collector):
         td = policy_module(env.reset())
-        print(tensordict_data["next", "reward"][0, :, 0])
-        print(tensordict_data["next", "reward"].sum())
-        print(tensordict_data["is_init"].sum())
-        advantage_module(tensordict_data)
-        adv_mean = tensordict_data["advantage"].mean().item()
-        adv_std = tensordict_data["advantage"].std().item()
-        for _ in range(10):
-            data_view = tensordict_data.reshape(-1)
-            loss_vals = loss_module(data_view.to(device))
-            loss_value = (
-                loss_vals["loss_objective"]
-                + loss_vals["loss_critic"]
-                + loss_vals["loss_entropy"]
-            )
-            loss_value.backward()
-            torch.nn.utils.clip_grad_norm_(loss_module.parameters(), max_grad_norm)
-            optim.step()
-            optim.zero_grad()
+        with set_recurrent_mode(True):
+            advantage_module(tensordict_data)
+            adv_mean = tensordict_data["advantage"].mean().item()
+            adv_std = tensordict_data["advantage"].std().item()
+            for _ in range(4):
+                loss_vals = loss_module(tensordict_data.to(device))
+                loss_value = (
+                    loss_vals["loss_objective"]
+                    + loss_vals["loss_critic"]
+                    + loss_vals["loss_entropy"]
+                )
+                loss_value.backward()
+                torch.nn.utils.clip_grad_norm_(loss_module.parameters(), max_grad_norm)
+                optim.step()
+                optim.zero_grad()
 
         # post_steps_log
         train_reward = tensordict_data["next", "reward"][:, -1, 0].float().mean().item()
