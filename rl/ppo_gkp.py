@@ -8,7 +8,7 @@ import torch
 from tensordict.nn import TensorDictModule, TensorDictSequential
 from tensordict.nn.distributions import NormalParamExtractor
 from torch import nn
-from torchrl.modules import set_recurrent_mode
+from torchrl.modules import set_recurrent_mode, TanhNormal
 
 from torchrl.collectors import SyncDataCollector
 from torchrl.envs import (
@@ -36,6 +36,7 @@ from gkp_env import GKP_Env
 
 
 def train(beta, channel_gamma, seed):
+
     class ApplyFunc(torch.nn.Module):
         """A module that applies a function on the input during forward."""
 
@@ -74,15 +75,15 @@ def train(beta, channel_gamma, seed):
     Define hyperparameters
     """
     num_cells = 256  # number of cells in each layer i.e. output dim.
-    lr = 1e-4
+    lr = 5e-4
     max_grad_norm = 0.1
-    critic_coeff = 0.1
+    critic_coeff = 0.5
 
     """
     Data collection parameters
     """
-    batch = 100
-    num_epochs = 500
+    batch = 10
+    num_epochs = 200
     total_frames = num_epochs * batch
 
     """
@@ -91,9 +92,9 @@ def train(beta, channel_gamma, seed):
     clip_epsilon = (
         0.1  # clip value for PPO loss: see the equation in the intro for more context.
     )
-    gamma = 1.0
-    lmbda = 0.0
-    entropy_eps = 0.001
+    gamma = 0.99
+    lmbda = 0.9
+    entropy_eps = 0.01
 
     t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
     env = TransformedEnv(
@@ -158,7 +159,7 @@ def train(beta, channel_gamma, seed):
             nn.Linear(num_cells, num_cells, device=device),
             nn.ReLU(),
             nn.Linear(num_cells, 2 * env.action_spec.shape[-1], device=device),
-            NormalParamExtractor(scale_mapping="biased_softplus_0.1"),
+            NormalParamExtractor(scale_mapping="biased_softplus_1.0"),
         ),
         in_keys=["hidden"],
         out_keys=["loc", "scale"],
@@ -168,13 +169,14 @@ def train(beta, channel_gamma, seed):
         module=actor_net,
         spec=env.action_spec,
         in_keys=["loc", "scale"],
-        distribution_class=IndependentNormal,
+        distribution_class=TanhNormal,
         return_log_prob=True,
         safe=True,
         # we'll need the log-prob for the numerator of the importance weights
     )
     # maybe detach value net
     value_net = nn.Sequential(
+        ApplyFunc(torch.detach),
         nn.Linear(num_cells, num_cells, device=device),
         nn.ReLU(),
         nn.Linear(num_cells, 1, device=device),
@@ -220,7 +222,7 @@ def train(beta, channel_gamma, seed):
         entropy_bonus=True,
         entropy_coeff=entropy_eps,
         # these keys match by default but we set this for completeness
-        critic_coeff=critic_coeff,
+        critic_coeff=7 * critic_coeff,
         loss_critic_type="smooth_l1",
         normalize_advantage=True,
     )
@@ -239,7 +241,7 @@ def train(beta, channel_gamma, seed):
             advantage_module(tensordict_data)
             adv_mean = tensordict_data["advantage"].mean().item()
             adv_std = tensordict_data["advantage"].std().item()
-            for _ in range(4):
+            for j in range(10):
                 loss_vals = loss_module(tensordict_data.to(device))
                 loss_value = (
                     loss_vals["loss_objective"]
@@ -247,14 +249,19 @@ def train(beta, channel_gamma, seed):
                     + loss_vals["loss_entropy"]
                 )
                 loss_value.backward()
-                torch.nn.utils.clip_grad_norm_(loss_module.parameters(), max_grad_norm)
+                grad_norm = torch.nn.utils.clip_grad_norm_(
+                    loss_module.parameters(), max_grad_norm
+                )
                 optim.step()
                 optim.zero_grad()
+                if j == 0:
+                    writer.add_scalar("train/grad_norm", grad_norm, i)
 
         # post_steps_log
         train_reward = tensordict_data["next", "reward"][:, -1, 0].float().mean().item()
+        action_std = tensordict_data["action"].std(0).mean(0)
         print(
-            f"iter {i} | reward: {train_reward:.4f} | advantage_mean: {adv_mean:.4f} | advantage_std: {adv_std:.4f} | scale_mean: {td["scale"].mean().item():.4f}"
+            f"iter {i} | reward: {train_reward:.4f} | advantage_mean: {adv_mean:.4f} | advantage_std: {adv_std:.4f} | scale_mean: {td["scale"].mean().item():.4f} | action_std: {action_std}"
         )
         lr_val = optim.param_groups[0]["lr"]
         logs["reward"].append(train_reward)
@@ -267,7 +274,6 @@ def train(beta, channel_gamma, seed):
         writer.add_scalar("loss/critic", loss_vals["loss_critic"].item(), i)
         writer.add_scalar("policy/loc_mean", td["loc"].mean().item(), i)
         writer.add_scalar("policy/scale_mean", td["scale"].mean().item(), i)
-        writer.add_scalar("train/lr", lr_val, i)
         writer.add_scalar("loss/entropy", loss_vals["loss_entropy"].item(), i)
         # scheduler.step()
 

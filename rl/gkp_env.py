@@ -3,7 +3,6 @@ from tensordict import TensorDict, TensorDictBase
 
 from torchrl.data import Composite, Unbounded
 from torchrl.envs import EnvBase
-from torchrl.envs.utils import check_env_specs
 from utils import gkp_coeffs_n_0, gkp_coeffs_n_1
 from channel import PhotonLossChannel, RandomDisplacementChannel
 
@@ -31,7 +30,7 @@ class GKP_Env(EnvBase):
         beta=1,
         channel_gamma=0.1,
         channel_l_max=8,
-        a_disp=1,
+        a_disp=0,
         eps_ancilla=0,
     ):
         super().__init__(device=device, batch_size=None)
@@ -121,11 +120,6 @@ class GKP_Env(EnvBase):
         )
         self.obs_reset = torch.zeros(2, dtype=torch.float32, device=self.device)
 
-        # self.qubit_state_reset = torch.zeros(
-        #     2, dtype=torch.complex128, device=self.device
-        # )
-        # self.qubit_state_reset[0] = 1.0
-
         osc_state_reset0 = self.coeffs0 / torch.linalg.norm(self.coeffs0, keepdim=True)
         osc_state_reset1 = self.coeffs1 / torch.linalg.norm(self.coeffs1, keepdim=True)
 
@@ -172,6 +166,7 @@ class GKP_Env(EnvBase):
             self.rho1_reset, (*batch, 2 * self.N, 2 * self.N)
         ).clone()
         self.label = torch.randint(0, 2, (*batch, 1, 1), device=self.device).bool()
+
         self.t = 0
         self.obs = torch.broadcast_to(self.obs_reset, (*batch, 2)).clone()
         return TensorDict(
@@ -190,10 +185,10 @@ class GKP_Env(EnvBase):
         action = tensordict["action"]  # [*batch, 4]
         # action = torch.zeros_like(action)
 
-        theta = torch.tanh(action[..., 0]) * torch.pi
-        phi = torch.tanh(action[..., 1]) * torch.pi
-        beta_re = action[..., 2][..., None, None]
-        beta_im = action[..., 3][..., None, None]
+        theta = action[..., 0] * torch.pi
+        phi = action[..., 1] * torch.pi
+        beta_re = action[..., 2][..., None, None] * 2
+        beta_im = action[..., 3][..., None, None] * 2
 
         c = torch.cos(theta / 2)
         s = torch.sin(theta / 2)
@@ -208,12 +203,10 @@ class GKP_Env(EnvBase):
         M2 = torch.exp(-1j * 2**0.5 * beta_re / 2 * self.lambda_p) * self.I_osc
 
         D_beta = self.Ux @ M1 @ self.U_dagxUp @ M2 @ self.Up.conj().mT
-        D_beta_neg = D_beta.conj().mT.contiguous()
+        D_beta_neg = D_beta.mT.conj().contiguous()
 
         rot = torch.kron(self.I_osc, Rq)  # [*batch, 2N, 2N]
-        ctrl_D = torch.kron(D_beta, self.I_qubit) @ (
-            torch.kron(self.I_osc, self.P0) + torch.kron(D_beta_neg, self.P1)
-        )
+        ctrl_D = torch.kron(D_beta, self.P0) + torch.kron(D_beta_neg, self.P1)
 
         U = ctrl_D @ rot
 
@@ -249,11 +242,17 @@ class GKP_Env(EnvBase):
             torch.bool
         )
 
-        rho_post0 = rho_out0_post_g.clone()
-        rho_post0[meas0] = rho_out0_post_e[meas0]
+        rho_post0 = torch.where(
+            meas0[..., None, None],
+            rho_out0_post_e,
+            rho_out0_post_g,
+        )
 
-        rho_post1 = rho_out1_post_g.clone()
-        rho_post1[meas1] = rho_out1_post_e[meas1]
+        rho_post1 = torch.where(
+            meas1[..., None, None],
+            rho_out1_post_e,
+            rho_out1_post_g,
+        )
 
         self.rho_in0 = rho_post0
         self.rho_in1 = rho_post1
@@ -262,9 +261,18 @@ class GKP_Env(EnvBase):
 
         self.t += 1
 
+        self.obs[..., 0] = meas_observed.to(torch.float32)
+        self.obs[..., 1] = 1
+
         done = torch.zeros(*batch, 1, dtype=torch.bool, device=self.device)
         done[..., 0] = self.t >= self.T
-        reward = done.float() * (0.5 * (p0g + p1e).to(torch.float32))
+        reward = torch.zeros(*batch, 1, dtype=torch.float32, device=self.device)
+
+        if self.t >= self.T:
+            norm = torch.linalg.norm(
+                0.5 * (self.rho_in0 - self.rho_in1), ord="nuc", dim=(-2, -1)
+            )
+            reward = 0.5 * (1.0 + norm).reshape(*batch, 1).to(torch.float32)
 
         out = TensorDict(
             {
