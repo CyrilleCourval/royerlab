@@ -254,8 +254,11 @@ class GKP_Env(EnvBase):
             rho_out1_post_g,
         )
 
-        self.rho_in0 = rho_post0
-        self.rho_in1 = rho_post1
+        rho_post0 = self.loss_channel(rho_post0)
+        rho_post1 = self.loss_channel(rho_post1)
+
+        self.rho_in0 = self.rand_disp_channel(rho_post0)
+        self.rho_in1 = self.rand_disp_channel(rho_post1)
 
         meas_observed = torch.where(self.label[..., 0], meas1, meas0)
 

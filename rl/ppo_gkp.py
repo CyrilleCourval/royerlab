@@ -22,7 +22,6 @@ from torch.utils.tensorboard import SummaryWriter
 from torchrl.modules import (
     ProbabilisticActor,
     ValueOperator,
-    IndependentNormal,
     LSTMModule,
     ActorValueOperator,
 )
@@ -35,7 +34,7 @@ import numpy as np
 from gkp_env import GKP_Env
 
 
-def train(beta, channel_gamma, seed):
+def train(beta, channel_gamma, a_disp, seed):
 
     class ApplyFunc(torch.nn.Module):
         """A module that applies a function on the input during forward."""
@@ -67,8 +66,8 @@ def train(beta, channel_gamma, seed):
         beta=beta,
         channel_gamma=channel_gamma,
         channel_l_max=8,
-        a_disp=0,
-        eps_ancilla=0,
+        a_disp=a_disp,
+        eps_ancilla=0.1,
     )
 
     """
@@ -132,6 +131,7 @@ def train(beta, channel_gamma, seed):
         "j_max": base_env.j_max,
         "beta": base_env.beta,
         "a_disp": base_env.a_disp,
+        "eps_ancilla": base_env.eps_ancilla,
     }
     # sweep on beta
     with open(os.path.join(run_dir, "config.json"), "w") as f:
