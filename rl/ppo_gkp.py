@@ -8,7 +8,7 @@ import torch
 from tensordict.nn import TensorDictModule, TensorDictSequential
 from tensordict.nn.distributions import NormalParamExtractor
 from torch import nn
-from torchrl.modules import set_recurrent_mode, TanhNormal
+from torchrl.modules import set_recurrent_mode, IndependentNormal
 
 from torchrl.collectors import SyncDataCollector
 from torchrl.envs import (
@@ -35,6 +35,16 @@ from gkp_env import GKP_Env
 
 
 def train(beta, channel_gamma, a_disp, seed):
+    class TanhNormal(torch.distributions.TransformedDistribution):
+        base_dist: IndependentNormal
+        arg_constraints = {"scale": torch.distributions.constraints.positive}
+        has_rsample = True
+
+        def __init__(self, *args, **kwargs):
+            base_dist = IndependentNormal(*args, **kwargs)
+            super().__init__(
+                base_dist, [torch.distributions.transforms.TanhTransform().inv]
+            )
 
     class ApplyFunc(torch.nn.Module):
         """A module that applies a function on the input during forward."""

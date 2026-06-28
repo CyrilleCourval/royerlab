@@ -219,10 +219,21 @@ class GKP_Env(EnvBase):
         p1g = (self.Pg_q @ rho_out1)[..., self.idx, self.idx].sum(-1, keepdim=True).real
         p1e = (self.Pe_q @ rho_out1)[..., self.idx, self.idx].sum(-1, keepdim=True).real
 
-        rho_out0_post_g = (self.Pg_q @ rho_out0 @ self.Pg_q) / (p0g[..., None] + 1e-15)
-        rho_out0_post_e = (self.Pe_q @ rho_out0 @ self.Pe_q) / (p0e[..., None] + 1e-15)
-        rho_out1_post_g = (self.Pg_q @ rho_out1 @ self.Pg_q) / (p1g[..., None] + 1e-15)
-        rho_out1_post_e = (self.Pe_q @ rho_out1 @ self.Pe_q) / (p1e[..., None] + 1e-15)
+        tr_rho0 = rho_out0[..., self.idx, self.idx].sum(-1, keepdim=True).real
+        tr_rho1 = rho_out1[..., self.idx, self.idx].sum(-1, keepdim=True).real
+
+        rho_out0_post_g = (self.Pg_q @ rho_out0 @ self.Pg_q) / (
+            (p0g / tr_rho0)[..., None] + 1e-8
+        )
+        rho_out0_post_e = (self.Pe_q @ rho_out0 @ self.Pe_q) / (
+            (p0e / tr_rho0)[..., None] + 1e-8
+        )
+        rho_out1_post_g = (self.Pg_q @ rho_out1 @ self.Pg_q) / (
+            (p1g / tr_rho1)[..., None] + 1e-8
+        )
+        rho_out1_post_e = (self.Pe_q @ rho_out1 @ self.Pe_q) / (
+            (p1e / tr_rho1)[..., None] + 1e-8
+        )
 
         # Measurement
         prob0 = torch.stack([p0g[..., 0], p0e[..., 0]], dim=-1)  # [batch, 2]
@@ -284,6 +295,7 @@ class GKP_Env(EnvBase):
                 "reward": reward,
                 "done": done,
                 "terminated": done,
+                "states": torch.stack((self.rho_in0, self.rho_in1), -1),
             },
             batch_size=batch,
             device=self.device,
@@ -304,3 +316,33 @@ class GKP_Env(EnvBase):
 # "" qudit au lieu de qubit |0 1 2> oscillateur (ben brock)
 # faire varier T
 # observation après n steps (à place de chaque step) Baptiste tres intéressé
+
+
+from torchrl.envs import TransformedEnv, BatchSizeTransform
+
+base_env = GKP_Env(
+    device=None,
+    N=60,
+    T=10,
+    j_max=5,
+    beta=0.3,
+    channel_gamma=0.05,
+    channel_l_max=8,
+    a_disp=0.05,
+    eps_ancilla=0.0,
+)
+env = TransformedEnv(base_env, BatchSizeTransform(batch_size=[100]))
+rollout_end = env.rollout(env.T)[:, -1]
+print(rollout_end[("next", "reward")].mean(), rollout_end[("next", "reward")].std())
+
+
+from matplotlib import pyplot as plt
+import dynamiqs as dq
+
+rho0_out, rho1_out = torch.split(rollout_end["next", "states"], 1, -1)
+rho0 = dq.ptrace(dq.asqarray(rho0_out[0, ..., 0], (60, 2)), 0)
+rho1 = dq.ptrace(dq.asqarray(rho1_out[0, ..., 0], (60, 2)), 0)
+dq.plot.wigner(rho0, xmax=60**0.5, ymax=60**0.5)
+dq.plot.wigner(rho1, xmax=60**0.5, ymax=60**0.5)
+# dq.plot.wigner(rho0 - rho1)
+plt.show()
