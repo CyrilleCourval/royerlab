@@ -32,27 +32,10 @@ import time
 import numpy as np
 
 from gkp_env import GKP_Env
+from dvrl import DVRL, DVRLLoss
 
 
 def train(beta, channel_gamma, a_disp, seed):
-    class TanhNormal(torch.distributions.TransformedDistribution):
-        base_dist: IndependentNormal
-        arg_constraints = {"scale": torch.distributions.constraints.positive}
-        has_rsample = True
-
-        def __init__(self, *args, **kwargs):
-            base_dist = IndependentNormal(*args, **kwargs)
-            super().__init__(
-                base_dist, [torch.distributions.transforms.TanhTransform()]
-            )
-
-        @property
-        def mode(self):
-            return torch.tanh(self.base_dist.mean)
-
-        @property
-        def deterministic_sample(self):
-            return self.mode
 
     class ApplyFunc(torch.nn.Module):
         """A module that applies a function on the input during forward."""
@@ -79,7 +62,7 @@ def train(beta, channel_gamma, a_disp, seed):
     base_env = GKP_Env(
         device=device,
         N=60,
-        T=10,
+        T=1,
         j_max=5,
         beta=beta,
         channel_gamma=channel_gamma,
@@ -92,15 +75,20 @@ def train(beta, channel_gamma, a_disp, seed):
     Define hyperparameters
     """
     num_cells = 256  # number of cells in each layer i.e. output dim.
-    lr = 1e-3
-    max_grad_norm = 1.0
-    critic_coeff = 0.1
-
+    lr = 1e-4
+    max_grad_norm = 0.1
+    critic_coeff = 0.01
+    """
+    DVRL parameters
+    """
+    K = 16
+    latent_dim = 32
+    history_dim = num_cells
     """
     Data collection parameters
     """
     batch = 50
-    num_epochs = 800
+    num_epochs = 8000
     total_frames = num_epochs * batch
 
     """
@@ -111,7 +99,7 @@ def train(beta, channel_gamma, a_disp, seed):
     )
     gamma = 0.99
     lmbda = 0.95
-    entropy_eps = 1e-4
+    entropy_eps = 0
 
     t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
     env = TransformedEnv(
@@ -169,17 +157,28 @@ def train(beta, channel_gamma, a_disp, seed):
         in_keys=["cat_in", "recurrent_key_h", "recurrent_key_c"],
         out_keys=["hidden", ("next", "recurrent_key_h"), ("next", "recurrent_key_c")],
     )
-
-    env.append_transform(lstm_module.make_tensordict_primer())
-
+    dvrl = DVRL(
+        K=K,
+        obs_dim=env.observation_spec["observation"].shape[-1],
+        act_dim=env.action_spec.shape[-1],
+        latent_dim=latent_dim,
+        history_dim=history_dim,
+        device_RNN=device,
+    )
+    dvrl_module = TensorDictModule(
+        dvrl,
+        in_keys=["observation", "actions_for_rnn", "particles"],
+        out_keys=["belief", ("next", "particles")],
+    )
+    # maybe 2 actors 1 pour déterminer quel état logique l'autre pour déterminer actions
     actor_net = TensorDictModule(
         nn.Sequential(
             nn.Linear(num_cells, num_cells, device=device),
             nn.ReLU(),
             nn.Linear(num_cells, 2 * env.action_spec.shape[-1], device=device),
-            NormalParamExtractor(scale_mapping="biased_softplus_0.5"),
+            NormalParamExtractor(scale_mapping="biased_softplus_0.001"),
         ),
-        in_keys=["hidden"],
+        in_keys=["belief"],
         out_keys=["loc", "scale"],
     )
 
@@ -201,9 +200,9 @@ def train(beta, channel_gamma, a_disp, seed):
     )
     value_module = ValueOperator(
         module=value_net,
-        in_keys=["hidden"],
+        in_keys=["belief"],
     )
-    common = TensorDictSequential(in_layer, lstm_module)
+    common = TensorDictSequential(dvrl_module)
     actor_value_module = ActorValueOperator(common, policy_module, value_module)
     policy_module = actor_value_module.get_policy_operator()
     value_module = actor_value_module.get_value_operator()
@@ -265,6 +264,7 @@ def train(beta, channel_gamma, a_disp, seed):
                     loss_vals["loss_objective"]
                     + loss_vals["loss_critic"]
                     + loss_vals["loss_entropy"]
+                    # + dvrl loss
                 )
                 loss_value.backward()
                 grad_norm = torch.nn.utils.clip_grad_norm_(
@@ -295,7 +295,7 @@ def train(beta, channel_gamma, a_disp, seed):
             writer.add_scalar("policy/loc_mean", td["loc"].mean().item(), i)
             writer.add_scalar("policy/scale_mean", td["scale"].mean().item(), i)
             writer.add_scalar("loss/entropy", loss_vals["loss_entropy"].item(), i)
-            scheduler.step()
+            # scheduler.step()
 
     writer.flush()
     writer.close()

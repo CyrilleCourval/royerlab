@@ -187,8 +187,8 @@ class GKP_Env(EnvBase):
 
         theta = torch.tanh(action[..., 0]) * torch.pi
         phi = torch.tanh(action[..., 1]) * torch.pi
-        beta_re = torch.tanh(action[..., 2])[..., None, None] * 5
-        beta_im = torch.tanh(action[..., 3])[..., None, None] * 5
+        beta_re = torch.tanh(action[..., 2])[..., None, None] * 2
+        beta_im = torch.tanh(action[..., 3])[..., None, None] * 2
 
         c = torch.cos(theta / 2)
         s = torch.sin(theta / 2)
@@ -268,7 +268,7 @@ class GKP_Env(EnvBase):
         self.rho_in0 = rho_post0
         self.rho_in1 = rho_post1
 
-        meas_observed = torch.where(self.label[..., 0], meas1, meas0)
+        meas_observed = torch.where(self.label[..., 0, 0], meas1, meas0)
 
         self.t += 1
 
@@ -293,15 +293,10 @@ class GKP_Env(EnvBase):
 
         rho_labeled_after_measure_e = rho_after_measure(rho_labeled, self.Pe_q)
         rho_labeled_after_measure_g = rho_after_measure(rho_labeled, self.Pg_q)
-        reward_add = helstrom(rho_labeled_after_measure_e, rho_labeled_after_measure_g)
-
+        # reward à chaque step d'à quel point rhoin0 est proche de 0 (m chose pour 1)
         reward = torch.zeros(*batch, 1, dtype=torch.float32, device=self.device)
         if self.t >= self.T:
-            norm = torch.linalg.norm(
-                0.5 * (self.rho_in0 - self.rho_in1), ord="nuc", dim=(-2, -1)
-            )
-            helstrom = 0.5 * (1.0 + norm).reshape(*batch, 1).to(torch.float32)
-            reward = 0.5 * (p0g + p1e).to(torch.float32) + helstrom + reward_add
+            reward = torch.where(self.label[..., 0], p1e, p0g).to(torch.float32)
 
         out = TensorDict(
             {
@@ -333,26 +328,26 @@ class GKP_Env(EnvBase):
 # observation après n steps (à place de chaque step) Baptiste tres intéressé
 
 
-from torchrl.envs import TransformedEnv, BatchSizeTransform
+# from torchrl.envs import TransformedEnv, BatchSizeTransform
 
-base_env = GKP_Env(
-    device=None,
-    N=60,
-    T=2,
-    j_max=5,
-    beta=0.3,
-    channel_gamma=0.5,
-    channel_l_max=8,
-    a_disp=0.3,
-    eps_ancilla=0.0,
-)
-env = TransformedEnv(base_env, BatchSizeTransform(batch_size=[100]))
-rollout_end = env.rollout(env.T)[:, -1]
-print(rollout_end[("next", "reward")].mean(), rollout_end[("next", "reward")].std())
+# base_env = GKP_Env(
+#     device=None,
+#     N=60,
+#     T=2,
+#     j_max=5,
+#     beta=0.3,
+#     channel_gamma=0.5,
+#     channel_l_max=8,
+#     a_disp=0.3,
+#     eps_ancilla=0.0,
+# )
+# env = TransformedEnv(base_env, BatchSizeTransform(batch_size=[100]))
+# rollout_end = env.rollout(env.T)[:, -1]
+# print(rollout_end[("next", "reward")].mean(), rollout_end[("next", "reward")].std())
 
 
-from matplotlib import pyplot as plt
-import dynamiqs as dq
+# from matplotlib import pyplot as plt
+# import dynamiqs as dq
 
 # rho0_out, rho1_out = torch.split(rollout_end["next", "states"], 1, -1)
 # rho0 = dq.ptrace(dq.asqarray(rho0_out[0, ..., 0], (60, 2)), 0)
