@@ -11,8 +11,11 @@ task_id = int(sys.argv[1])  # get the value of the $SLURM_ARRAY_TASK_ID
 
 seed = int(torch.empty((), dtype=torch.int64).random_().item())
 
-gammas = np.linspace(0, 0.1, 6)
-betas = np.linspace(0.1, 0.8, 6)
+# gammas = np.linspace(0, 0.1, 6)
+# betas = np.linspace(0.1, 0.8, 6)
+gammas = [0.0]
+betas = [0.3]
+a_disp = 0.0
 
 gamma = gammas[task_id]
 
@@ -20,7 +23,7 @@ os.makedirs("figures", exist_ok=True)
 fig, ax = plt.subplots()
 stats = []
 for beta in betas:
-    rewards, helstrom = train(beta=beta, channel_gamma=gamma, seed=seed)
+    rewards, helstrom = train(beta=beta, channel_gamma=gamma, seed=seed, a_disp=a_disp)
     stats.append(
         f"gamma={gamma:.3f}, beta={beta:.3f}: max reward:{np.max(rewards):.4f} | helstrom bound:{helstrom:.4f}"
     )
