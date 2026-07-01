@@ -8,7 +8,7 @@ from ppo_gkp import train
 seed = int(torch.empty((), dtype=torch.int64).random_().item())
 
 gammas = [0.0]
-betas = [0.2]
+betas = [0.3]
 
 fig, axes = plt.subplots(2, 2, figsize=(18, 10), sharex=True, sharey=True)
 axes = axes.ravel()
@@ -17,7 +17,9 @@ stats = []
 try:
     for ax, gamma in zip(axes, gammas):
         for beta in betas:
-            rewards, helstrom = train(beta=beta, channel_gamma=gamma, seed=seed)
+            rewards, helstrom = train(
+                beta=beta, channel_gamma=gamma, seed=seed, a_disp=0
+            )
             (line,) = ax.plot(rewards, label=f"beta={beta:.1f}")
             color = line.get_color()
             ax.axhline(helstrom, linestyle=":", color=color)

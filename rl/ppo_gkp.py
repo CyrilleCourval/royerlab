@@ -3,7 +3,6 @@ from collections import defaultdict
 import os
 import json
 
-import matplotlib.pyplot as plt
 import torch
 from tensordict.nn import TensorDictModule, TensorDictSequential
 from tensordict.nn.distributions import NormalParamExtractor
@@ -16,13 +15,13 @@ from torchrl.envs import (
     TransformedEnv,
     InitTracker,
     BatchSizeTransform,
-    Reward2GoTransform,
+    TensorDictPrimer,
 )
+from torchrl.data import Unbounded
 from torch.utils.tensorboard import SummaryWriter
 from torchrl.modules import (
     ProbabilisticActor,
     ValueOperator,
-    LSTMModule,
     ActorValueOperator,
 )
 from torchrl.objectives import ClipPPOLoss
@@ -87,8 +86,8 @@ def train(beta, channel_gamma, a_disp, seed):
     """
     Data collection parameters
     """
-    batch = 50
-    num_epochs = 8000
+    batch = 100
+    num_epochs = 500
     total_frames = num_epochs * batch
 
     """
@@ -99,14 +98,23 @@ def train(beta, channel_gamma, a_disp, seed):
     )
     gamma = 0.99
     lmbda = 0.95
-    entropy_eps = 0
+    entropy_eps = 0.001
 
-    t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
+    primer = TensorDictPrimer(
+        primers={
+            "particles": Unbounded(
+                shape=(K, 1 + history_dim), dtype=torch.float32, device=device
+            ),
+        },
+        default_value=0.0,
+        expand_specs=True,
+    )
     env = TransformedEnv(
         base_env,
         Compose(
             BatchSizeTransform(batch_size=[batch]),
             InitTracker(),
+            primer,
         ),
     )
     """
@@ -138,25 +146,16 @@ def train(beta, channel_gamma, a_disp, seed):
         "beta": base_env.beta,
         "a_disp": base_env.a_disp,
         "eps_ancilla": base_env.eps_ancilla,
+        "num_particles": K,
+        "latent_dim": latent_dim,
+        "history_dim": history_dim,
     }
     # sweep on beta
     with open(os.path.join(run_dir, "config.json"), "w") as f:
         json.dump(config, f, indent=2)
 
     writer = SummaryWriter(run_dir)
-    cat_last = ApplyFunc(torch.cat, dim=-1)
-    in_layer = TensorDictModule(
-        cat_last, ["observation", "actions_for_rnn"], ["cat_in"]
-    )
-    # input = observation + previous action + hidden state
-    lstm_module = LSTMModule(
-        input_size=env.observation_spec["observation"].shape[-1]
-        + env.action_spec.shape[-1],
-        hidden_size=num_cells,
-        device=device,
-        in_keys=["cat_in", "recurrent_key_h", "recurrent_key_c"],
-        out_keys=["hidden", ("next", "recurrent_key_h"), ("next", "recurrent_key_c")],
-    )
+
     dvrl = DVRL(
         K=K,
         obs_dim=env.observation_spec["observation"].shape[-1],
@@ -164,7 +163,7 @@ def train(beta, channel_gamma, a_disp, seed):
         latent_dim=latent_dim,
         history_dim=history_dim,
         device_RNN=device,
-    )
+    ).to(device)
     dvrl_module = TensorDictModule(
         dvrl,
         in_keys=["observation", "actions_for_rnn", "particles"],
@@ -176,7 +175,7 @@ def train(beta, channel_gamma, a_disp, seed):
             nn.Linear(num_cells, num_cells, device=device),
             nn.ReLU(),
             nn.Linear(num_cells, 2 * env.action_spec.shape[-1], device=device),
-            NormalParamExtractor(scale_mapping="biased_softplus_0.001"),
+            NormalParamExtractor(scale_mapping="biased_softplus_0.1"),
         ),
         in_keys=["belief"],
         out_keys=["loc", "scale"],
@@ -206,6 +205,8 @@ def train(beta, channel_gamma, a_disp, seed):
     actor_value_module = ActorValueOperator(common, policy_module, value_module)
     policy_module = actor_value_module.get_policy_operator()
     value_module = actor_value_module.get_value_operator()
+    with torch.no_grad():
+        policy_module(env.reset().to(device))
 
     collector = SyncDataCollector(
         env,
@@ -231,7 +232,6 @@ def train(beta, channel_gamma, a_disp, seed):
         done="done",
         terminated="terminated",
     )
-    # advantage_module.set_keys(reward="reward_to_go")
     loss_module = ClipPPOLoss(
         actor_network=policy_module,
         critic_network=value_module,
@@ -243,6 +243,7 @@ def train(beta, channel_gamma, a_disp, seed):
         loss_critic_type="smooth_l1",
         normalize_advantage=True,
     )
+    dvrl_loss_module = DVRLLoss()
 
     optim = torch.optim.Adam(loss_module.parameters(), lr)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
@@ -253,18 +254,19 @@ def train(beta, channel_gamma, a_disp, seed):
     # designed to collect:
     with set_recurrent_mode(True):
         for i, tensordict_data in enumerate(collector):
-            td = policy_module(env.reset())
+            td = policy_module(env.reset().to(device))
             advantage_module(tensordict_data)
             adv_mean = tensordict_data["advantage"].mean().item()
             adv_std = tensordict_data["advantage"].std().item()
             for j in range(3):
                 optim.zero_grad()
                 loss_vals = loss_module(tensordict_data.to(device))
+                loss_dvrl = dvrl_loss_module(tensordict_data.to(device))
                 loss_value = (
                     loss_vals["loss_objective"]
                     + loss_vals["loss_critic"]
                     + loss_vals["loss_entropy"]
-                    # + dvrl loss
+                    + loss_dvrl["loss_DVRL"]
                 )
                 loss_value.backward()
                 grad_norm = torch.nn.utils.clip_grad_norm_(

@@ -62,7 +62,9 @@ class DVRL(torch.nn.Module):
         self.q_net = MultiLinear(history_dim + act_dim + obs_dim, 2 * latent_dim)
         self.p0_net = MultiLinear(history_dim + act_dim, 2 * latent_dim)
         self.p1_net = MultiLinear(history_dim + act_dim + latent_dim, 2 * obs_dim)
-        self.normal = torch.distributions.Normal(0.0, 1.0)
+        self.normal = torch.distributions.Normal(
+            torch.tensor(0.0, device=device_RNN), torch.tensor(1.0, device=device_RNN)
+        )
         self.h_particle_GRU = torch.nn.GRU(
             history_dim + act_dim + obs_dim + latent_dim,
             history_dim,
