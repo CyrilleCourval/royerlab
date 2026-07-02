@@ -61,7 +61,7 @@ def train(beta, channel_gamma, a_disp, seed):
     base_env = GKP_Env(
         device=device,
         N=60,
-        T=1,
+        T=5,
         j_max=5,
         beta=beta,
         channel_gamma=channel_gamma,
@@ -75,19 +75,19 @@ def train(beta, channel_gamma, a_disp, seed):
     """
     num_cells = 256  # number of cells in each layer i.e. output dim.
     lr = 1e-4
-    max_grad_norm = 0.1
-    critic_coeff = 0.01
+    max_grad_norm = 0.5
+    critic_coeff = 1.0
     """
     DVRL parameters
     """
-    K = 16
-    latent_dim = 32
-    history_dim = num_cells
+    K = 32
+    latent_dim = 2
+    history_dim = 10
     """
     Data collection parameters
     """
-    batch = 100
-    num_epochs = 500
+    batch = 1000
+    num_epochs = 1000
     total_frames = num_epochs * batch
 
     """
@@ -98,7 +98,7 @@ def train(beta, channel_gamma, a_disp, seed):
     )
     gamma = 0.99
     lmbda = 0.95
-    entropy_eps = 0.001
+    entropy_eps = 1e-3
 
     primer = TensorDictPrimer(
         primers={
@@ -172,6 +172,8 @@ def train(beta, channel_gamma, a_disp, seed):
     # maybe 2 actors 1 pour déterminer quel état logique l'autre pour déterminer actions
     actor_net = TensorDictModule(
         nn.Sequential(
+            nn.Linear(history_dim, num_cells, device=device),
+            nn.ReLU(),
             nn.Linear(num_cells, num_cells, device=device),
             nn.ReLU(),
             nn.Linear(num_cells, 2 * env.action_spec.shape[-1], device=device),
@@ -192,7 +194,9 @@ def train(beta, channel_gamma, a_disp, seed):
     )
     # maybe detach value net
     value_net = nn.Sequential(
-        ApplyFunc(torch.detach),
+        # ApplyFunc(torch.detach),
+        nn.Linear(history_dim, num_cells, device=device),
+        nn.ReLU(),
         nn.Linear(num_cells, num_cells, device=device),
         nn.ReLU(),
         nn.Linear(num_cells, 1, device=device),
@@ -245,7 +249,10 @@ def train(beta, channel_gamma, a_disp, seed):
     )
     dvrl_loss_module = DVRLLoss()
 
-    optim = torch.optim.Adam(loss_module.parameters(), lr)
+    optim = torch.optim.Adam(
+        list(loss_module.parameters()) + list(dvrl.parameters()),
+        lr,
+    )
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
         optim, total_frames // batch, 0.0
     )
@@ -258,10 +265,19 @@ def train(beta, channel_gamma, a_disp, seed):
             advantage_module(tensordict_data)
             adv_mean = tensordict_data["advantage"].mean().item()
             adv_std = tensordict_data["advantage"].std().item()
-            for j in range(3):
-                optim.zero_grad()
-                loss_vals = loss_module(tensordict_data.to(device))
-                loss_dvrl = dvrl_loss_module(tensordict_data.to(device))
+            data_view_full = tensordict_data.reshape(-1)
+            belief_out = common(data_view_full)
+            belief_live = belief_out["belief"]
+
+            for j in range(1):
+                data_view = tensordict_data.reshape(-1)
+                data_view["belief"] = belief_live if j == 0 else belief_live.detach()
+                loss_vals = loss_module(data_view.to(device))
+                loss_dvrl = (
+                    dvrl_loss_module(data_view.to(device))
+                    if j == 0
+                    else {"loss_DVRL": torch.zeros((), device=device)}
+                )
                 loss_value = (
                     loss_vals["loss_objective"]
                     + loss_vals["loss_critic"]
@@ -273,6 +289,7 @@ def train(beta, channel_gamma, a_disp, seed):
                     loss_module.parameters(), max_grad_norm
                 )
                 optim.step()
+                optim.zero_grad()
                 if j == 0:
                     writer.add_scalar("train/grad_norm", grad_norm, i)
                     writer.add_scalar("ppo/ess", loss_vals["ESS"].item(), i)
@@ -294,6 +311,7 @@ def train(beta, channel_gamma, a_disp, seed):
             writer.add_scalar("loss/total", loss_value.item(), i)
             writer.add_scalar("loss/objective", loss_vals["loss_objective"].item(), i)
             writer.add_scalar("loss/critic", loss_vals["loss_critic"].item(), i)
+            writer.add_scalar("loss/dvrl", loss_dvrl["loss_DVRL"].item(), i)
             writer.add_scalar("policy/loc_mean", td["loc"].mean().item(), i)
             writer.add_scalar("policy/scale_mean", td["scale"].mean().item(), i)
             writer.add_scalar("loss/entropy", loss_vals["loss_entropy"].item(), i)
@@ -302,7 +320,6 @@ def train(beta, channel_gamma, a_disp, seed):
     writer.flush()
     writer.close()
 
-    print((torch.trace(base_env.rho_in0).real).item())
-    print((torch.trace(base_env.rho_in1).real).item())
+    print((torch.trace(base_env.rho_in).real).item())
 
     return np.array(logs["reward"]), base_env.helstrom_success.item()

@@ -159,13 +159,15 @@ class GKP_Env(EnvBase):
 
     def _reset(self, tensordict):
         batch = tensordict.batch_size if tensordict is not None else self.batch_size
-        self.rho_in0 = torch.broadcast_to(
+        rho_in0 = torch.broadcast_to(
             self.rho0_reset, (*batch, 2 * self.N, 2 * self.N)
         ).clone()
-        self.rho_in1 = torch.broadcast_to(
+        rho_in1 = torch.broadcast_to(
             self.rho1_reset, (*batch, 2 * self.N, 2 * self.N)
         ).clone()
         self.label = torch.randint(0, 2, (*batch, 1, 1), device=self.device).bool()
+
+        self.rho_in = torch.where(self.label, rho_in1, rho_in0)
 
         self.t = 0
         self.obs = torch.broadcast_to(self.obs_reset, (*batch, 2)).clone()
@@ -187,8 +189,8 @@ class GKP_Env(EnvBase):
 
         theta = torch.tanh(action[..., 0]) * torch.pi
         phi = torch.tanh(action[..., 1]) * torch.pi
-        beta_re = torch.tanh(action[..., 2])[..., None, None] * 2
-        beta_im = torch.tanh(action[..., 3])[..., None, None] * 2
+        beta_re = torch.tanh(action[..., 2])[..., None, None] * 4
+        beta_im = torch.tanh(action[..., 3])[..., None, None] * 4
 
         c = torch.cos(theta / 2)
         s = torch.sin(theta / 2)
@@ -210,93 +212,54 @@ class GKP_Env(EnvBase):
 
         U = ctrl_D @ rot
 
-        rho_out0 = U @ self.rho_in0 @ U.conj().mT
-        rho_out1 = U @ self.rho_in1 @ U.conj().mT
+        rho_out = U @ self.rho_in @ U.conj().mT
 
         # probs to measure the qubit in |g> or |e> knowing the osc is in |0_L> or |1_L>
-        p0g = (self.Pg_q @ rho_out0)[..., self.idx, self.idx].sum(-1, keepdim=True).real
-        p0e = (self.Pe_q @ rho_out0)[..., self.idx, self.idx].sum(-1, keepdim=True).real
-        p1g = (self.Pg_q @ rho_out1)[..., self.idx, self.idx].sum(-1, keepdim=True).real
-        p1e = (self.Pe_q @ rho_out1)[..., self.idx, self.idx].sum(-1, keepdim=True).real
+        pg = (self.Pg_q @ rho_out)[..., self.idx, self.idx].sum(-1, keepdim=True).real
+        pe = (self.Pe_q @ rho_out)[..., self.idx, self.idx].sum(-1, keepdim=True).real
 
-        tr_rho0 = rho_out0[..., self.idx, self.idx].sum(-1, keepdim=True).real
-        tr_rho1 = rho_out1[..., self.idx, self.idx].sum(-1, keepdim=True).real
+        tr_rho = rho_out[..., self.idx, self.idx].sum(-1, keepdim=True).real
 
-        rho_out0_post_g = (self.Pg_q @ rho_out0 @ self.Pg_q) / (
-            (p0g / tr_rho0)[..., None] + 1e-8
+        rho_out_post_g = (self.Pg_q @ rho_out @ self.Pg_q) / (
+            (pg / tr_rho)[..., None] + 1e-8
         )
-        rho_out0_post_e = (self.Pe_q @ rho_out0 @ self.Pe_q) / (
-            (p0e / tr_rho0)[..., None] + 1e-8
-        )
-        rho_out1_post_g = (self.Pg_q @ rho_out1 @ self.Pg_q) / (
-            (p1g / tr_rho1)[..., None] + 1e-8
-        )
-        rho_out1_post_e = (self.Pe_q @ rho_out1 @ self.Pe_q) / (
-            (p1e / tr_rho1)[..., None] + 1e-8
+        rho_out_post_e = (self.Pe_q @ rho_out @ self.Pe_q) / (
+            (pe / tr_rho)[..., None] + 1e-8
         )
 
         # Measurement
-        prob0 = torch.stack([p0g[..., 0], p0e[..., 0]], dim=-1)  # [batch, 2]
-        prob1 = torch.stack([p1g[..., 0], p1e[..., 0]], dim=-1)  # [batch, 2]
+        prob = torch.stack([pg[..., 0], pe[..., 0]], dim=-1)  # [batch, 2]
 
-        sum0 = (prob0.clamp(min=0.0)).sum(-1, keepdim=True) + 1e-12
-        sum1 = (prob1.clamp(min=0.0)).sum(-1, keepdim=True) + 1e-12
+        sum = (prob.clamp(min=0.0)).sum(-1, keepdim=True) + 1e-12
 
-        prob0 = prob0 / sum0
-        prob1 = prob1 / sum1
+        prob = prob / sum
 
         # meas = 0 -> |g>, meas = 1 -> |e>
-        meas0 = torch.multinomial(prob0, num_samples=1, replacement=True)[..., 0].to(
-            torch.bool
-        )
-        meas1 = torch.multinomial(prob1, num_samples=1, replacement=True)[..., 0].to(
+        meas = torch.multinomial(prob, num_samples=1, replacement=True)[..., 0].to(
             torch.bool
         )
 
-        rho_post0 = torch.where(
-            meas0[..., None, None],
-            rho_out0_post_e,
-            rho_out0_post_g,
+        rho_post = torch.where(
+            meas[..., None, None],
+            rho_out_post_e,
+            rho_out_post_g,
         )
 
-        rho_post1 = torch.where(
-            meas1[..., None, None],
-            rho_out1_post_e,
-            rho_out1_post_g,
-        )
-
-        self.rho_in0 = rho_post0
-        self.rho_in1 = rho_post1
-
-        meas_observed = torch.where(self.label[..., 0, 0], meas1, meas0)
+        self.rho_in = rho_post
 
         self.t += 1
 
-        self.obs[..., 0] = (~meas_observed).to(torch.float32)  # 1 if |g>, else 0
-        self.obs[..., 1] = meas_observed.to(torch.float32)
+        self.obs[..., 0] = (~meas).to(torch.float32)  # 1 if |g>, else 0
+        self.obs[..., 1] = meas.to(torch.float32)
 
         done = torch.zeros(*batch, 1, dtype=torch.bool, device=self.device)
         done[..., 0] = self.t >= self.T
-        rho_labeled = torch.where(self.label, rho_out1, rho_out0)
 
-        def helstrom(rho_a, rho_b):
-            norm = torch.linalg.norm(0.5 * (rho_a - rho_b), ord="nuc", dim=(-2, -1))
-            return 0.5 * (1.0 + norm)
-
-        def rho_after_measure(rho_before, projector):
-            diag_ix = torch.arange(rho_before.shape[-1])
-            rho_proj = projector @ rho_before @ projector
-            norm = rho_proj[..., diag_ix, diag_ix].sum(-1, True) / rho_before[
-                ..., diag_ix, diag_ix
-            ].sum(-1, True)
-            return rho_proj / (norm[..., None] + 1e-8)
-
-        rho_labeled_after_measure_e = rho_after_measure(rho_labeled, self.Pe_q)
-        rho_labeled_after_measure_g = rho_after_measure(rho_labeled, self.Pg_q)
         # reward à chaque step d'à quel point rhoin0 est proche de 0 (m chose pour 1)
-        reward = torch.zeros(*batch, 1, dtype=torch.float32, device=self.device)
-        if self.t >= self.T:
-            reward = torch.where(self.label[..., 0], p1e, p0g).to(torch.float32)
+        # reward = torch.zeros(*batch, 1, dtype=torch.float32, device=self.device)
+        # if self.t >= self.T:
+        reward = torch.where(self.label[..., 0], pe, pg).to(torch.float32)
+        # reward = 0.5 * (pg + pe).to(torch.float32) * done.float()
 
         out = TensorDict(
             {
@@ -305,7 +268,7 @@ class GKP_Env(EnvBase):
                 "reward": reward,
                 "done": done,
                 "terminated": done,
-                "states": torch.stack((self.rho_in0, self.rho_in1), -1),
+                "states": self.rho_in.clone(),
             },
             batch_size=batch,
             device=self.device,
