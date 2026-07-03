@@ -149,5 +149,5 @@ class DVRLLoss(torchrl.objectives.LossModule):  # add to clippoloss
     def forward(self, tensordict: td.TensorDictBase) -> td.TensorDictBase:
         weight = tensordict[self._tensor_keys.particles][..., 0]
         # loss = -torch.mean(torch.logsumexp(weight, -1))
-        loss = -torch.mean(torch.logsumexp(-weight, -1))
+        loss = -torch.mean(torch.logsumexp(weight, -1))
         return td.TensorDict({"loss_DVRL": loss})
