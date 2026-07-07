@@ -64,7 +64,7 @@ def train(beta, channel_gamma, a_disp, seed):
     base_env = GKP_Env(
         device=device,
         N=60,
-        T=10,
+        T=3,
         j_max=5,
         beta=beta,
         channel_gamma=channel_gamma,
@@ -90,10 +90,10 @@ def train(beta, channel_gamma, a_disp, seed):
     """
     Data collection parameters
     """
-    batch = 200
-    num_epochs = 5000
+    batch = 300
+    num_epochs = 250
     total_frames = num_epochs * batch
-    num_optim_loops = 2
+    num_optim_loops = 5
     """
     PPO parameters
     """
@@ -126,7 +126,7 @@ def train(beta, channel_gamma, a_disp, seed):
     """
     seed = seed
     # seed = int(torch.empty((), dtype=torch.int64).random_().item())
-    run_dir = f"logs/gkp_new/seed{seed}_{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}_gamma_{channel_gamma:.3f}_beta_{beta:.3f}_a={base_env.a_disp}"
+    run_dir = f"logs/gkp_fidelity/seed{seed}_{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}_gamma_{channel_gamma:.3f}_beta_{beta:.3f}_a={base_env.a_disp}"
 
     os.makedirs(run_dir, exist_ok=True)
 
