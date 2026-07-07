@@ -9,6 +9,9 @@ from tensordict.nn.distributions import NormalParamExtractor
 from torch import nn
 from torchrl.modules import set_recurrent_mode, IndependentNormal
 
+from torchrl.data.replay_buffers import ReplayBuffer
+from torchrl.data.replay_buffers.samplers import SamplerWithoutReplacement
+from torchrl.data.replay_buffers.storages import LazyTensorStorage
 from torchrl.collectors import SyncDataCollector
 from torchrl.envs import (
     Compose,
@@ -73,24 +76,24 @@ def train(beta, channel_gamma, a_disp, seed):
     """
     Define hyperparameters
     """
-    num_cells = 256  # number of cells in each layer i.e. output dim.
-    lr = 1e-3
+    num_cells = 128  # number of cells in each layer i.e. output dim.
+    lr = 5e-4
     max_grad_norm = 0.1
     critic_coeff = 0.1
     """
     DVRL parameters
     """
     K = 50
-    latent_dim = 2
+    latent_dim = 4
     history_dim = 10
-    dvrl_coeff = 0.4
+    dvrl_coeff = 0.5
     """
     Data collection parameters
     """
-    batch = 300
+    batch = 200
     num_epochs = 5000
     total_frames = num_epochs * batch
-    num_optim_loops = 5
+    num_optim_loops = 2
     """
     PPO parameters
     """
@@ -163,6 +166,7 @@ def train(beta, channel_gamma, a_disp, seed):
         act_dim=env.action_spec.shape[-1],
         latent_dim=latent_dim,
         history_dim=history_dim,
+        ess_resample=0.5,
         device_RNN=device,
     ).to(device)
     dvrl_module = TensorDictModule(
@@ -224,6 +228,10 @@ def train(beta, channel_gamma, a_disp, seed):
         device=device,
         postproc=None,
     )
+    replay_buffer = ReplayBuffer(
+        storage=LazyTensorStorage(max_size=batch * base_env.T),
+        sampler=SamplerWithoutReplacement(),
+    )
     advantage_module = GAE(
         gamma=gamma,
         lmbda=lmbda,
@@ -255,8 +263,8 @@ def train(beta, channel_gamma, a_disp, seed):
     )
     critic_params = list(value_module.parameters())
 
-    optim_actor = torch.optim.Adam(actor_params, lr)
-    optim_critic = torch.optim.Adam(critic_params, lr)
+    optim_actor = torch.optim.AdamW(actor_params, lr)
+    optim_critic = torch.optim.AdamW(critic_params, lr)
     # scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
     #     optim, total_frames // batch, 0.0
     # )
@@ -271,6 +279,7 @@ def train(beta, channel_gamma, a_disp, seed):
             adv_std = tensordict_data["advantage"].std().item()
 
             data_view_full = tensordict_data.reshape(-1)
+            replay_buffer.extend(data_view_full.cpu())
             belief_out = common(data_view_full)
             fixed_belief = belief_out["belief"]
 

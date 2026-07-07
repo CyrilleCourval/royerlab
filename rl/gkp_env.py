@@ -152,9 +152,9 @@ class GKP_Env(EnvBase):
     def _make_spec(self):
         self.observation_spec = Composite(
             observation=Unbounded(shape=(2,), dtype=torch.float32),
-            actions_for_rnn=Unbounded(shape=(4,), dtype=torch.float32),
+            actions_for_rnn=Unbounded(shape=(6,), dtype=torch.float32),
         )
-        self.action_spec = Unbounded(shape=(4,), dtype=torch.float32)
+        self.action_spec = Unbounded(shape=(6,), dtype=torch.float32)
         self.reward_spec = Unbounded(shape=(1,), dtype=torch.float32)
 
     def _reset(self, tensordict):
@@ -189,15 +189,25 @@ class GKP_Env(EnvBase):
         phi = torch.tanh(action[..., 1]) * torch.pi
         beta_re = torch.tanh(action[..., 2])[..., None, None] * 5
         beta_im = torch.tanh(action[..., 3])[..., None, None] * 5
+        theta_prime = torch.tanh(action[..., 4]) * torch.pi
+        phi_prime = torch.tanh(action[..., 5]) * torch.pi
 
         c = torch.cos(theta / 2)
         s = torch.sin(theta / 2)
+        c_prime = torch.cos(theta_prime / 2)
+        s_prime = torch.sin(theta_prime / 2)
 
         Rq = torch.zeros(*batch, 2, 2, dtype=torch.complex128, device=self.device)
         Rq[..., 0, 0] = c
         Rq[..., 1, 1] = c
         Rq[..., 0, 1] = -1j * torch.exp(-1j * phi) * s
         Rq[..., 1, 0] = -1j * torch.exp(1j * phi) * s
+
+        Rq_prime = torch.zeros(*batch, 2, 2, dtype=torch.complex128, device=self.device)
+        Rq_prime[..., 0, 0] = c_prime
+        Rq_prime[..., 1, 1] = c_prime
+        Rq_prime[..., 0, 1] = -1j * torch.exp(-1j * phi_prime) * s_prime
+        Rq_prime[..., 1, 0] = -1j * torch.exp(1j * phi_prime) * s_prime
 
         M1 = torch.exp(1j * 2**0.5 * beta_im / 2 * self.lambda_x) * self.I_osc
         M2 = torch.exp(-1j * 2**0.5 * beta_re / 2 * self.lambda_p) * self.I_osc
@@ -206,9 +216,10 @@ class GKP_Env(EnvBase):
         D_beta_neg = D_beta.mT.conj().contiguous()
 
         rot = torch.kron(self.I_osc, Rq)  # [*batch, 2N, 2N]
+        rot_prime = torch.kron(self.I_osc, Rq_prime)
         ctrl_D = torch.kron(D_beta, self.P0) + torch.kron(D_beta_neg, self.P1)
 
-        U = ctrl_D @ rot
+        U = rot_prime @ ctrl_D @ rot
 
         rho_out0 = U @ self.rho_in0 @ U.conj().mT
         rho_out1 = U @ self.rho_in1 @ U.conj().mT
