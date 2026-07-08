@@ -225,7 +225,10 @@ class GKP_Env(EnvBase):
         M1 = torch.exp(1j * 2**0.5 * beta_im / 2 * self.lambda_x) * self.I_osc
         M2 = torch.exp(-1j * 2**0.5 * beta_re / 2 * self.lambda_p) * self.I_osc
 
-        D_beta = self.Ux @ M1 @ self.U_dagxUp @ M2 @ self.Up.conj().mT
+        phase_corr = torch.exp(
+            -1j * beta_re * beta_im / 4
+        )  # cancels e^{i beta_re*beta_im/4}
+        D_beta = phase_corr * (self.Ux @ M1 @ self.U_dagxUp @ M2 @ self.Up.conj().mT)
         D_beta_neg = D_beta.mT.conj().contiguous()
 
         rot = torch.kron(self.I_osc, Rq)  # [*batch, 2N, 2N]
@@ -290,8 +293,8 @@ class GKP_Env(EnvBase):
             rho_out1_post_g,
         )
 
-        self.rho_in0 = rho_post0
-        self.rho_in1 = rho_post1
+        self.rho_in0 = rho_out0
+        self.rho_in1 = rho_out1
 
         self.t += 1
 
@@ -312,17 +315,19 @@ class GKP_Env(EnvBase):
             rho0_osc = dq.ptrace(rho_in0_dq, keep=0)
             rho1_osc = dq.ptrace(rho_in1_dq, keep=0)
 
-            rho0_osc = torch.from_numpy(rho0_osc.to_numpy()).to(
+            rho0_osc = torch.from_numpy(rho0_osc.to_numpy().copy()).to(
                 self.device, dtype=torch.complex128
             )
-            rho1_osc = torch.from_numpy(rho1_osc.to_numpy()).to(
+            rho1_osc = torch.from_numpy(rho1_osc.to_numpy().copy()).to(
                 self.device, dtype=torch.complex128
             )
 
-            fid0 = self.osc_state_reset0.conj().T @ rho0_osc @ self.osc_state_reset0
-            fid1 = self.osc_state_reset1.conj().T @ rho1_osc @ self.osc_state_reset1
-
-            reward = 0.5 * (fid0 + fid1).to(torch.float32)
+            fid0 = self.osc_state_reset0.conj() @ rho0_osc @ self.osc_state_reset0
+            fid1 = self.osc_state_reset1.conj() @ rho1_osc @ self.osc_state_reset1
+            correct = 0.5 * (p0g + p1e)
+            reward = 0.5 * (fid0.real + fid1.real)[..., None].to(
+                torch.float32
+            ) + correct.to(torch.float32)
 
         # reward = 0.5 * (p0g + p1e).to(torch.float32)
         # reward = torch.where(self.label[..., 0], p1e, p0g).to(torch.float32)
