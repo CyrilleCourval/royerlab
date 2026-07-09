@@ -126,14 +126,20 @@ class GKP_Env(EnvBase):
         # )
         # self.qubit_state_reset[0] = 1.0
 
-        osc_state_reset0 = self.coeffs0 / torch.linalg.norm(self.coeffs0, keepdim=True)
-        osc_state_reset1 = self.coeffs1 / torch.linalg.norm(self.coeffs1, keepdim=True)
+        self.osc_state_reset0 = self.coeffs0 / torch.linalg.norm(
+            self.coeffs0, keepdim=True
+        )
+        self.osc_state_reset1 = self.coeffs1 / torch.linalg.norm(
+            self.coeffs1, keepdim=True
+        )
 
         rho_osc0 = (
-            osc_state_reset0[..., None] @ osc_state_reset0[..., None].conj().mT
+            self.osc_state_reset0[..., None]
+            @ self.osc_state_reset0[..., None].conj().mT
         )  # [N, N]
         rho_osc1 = (
-            osc_state_reset1[..., None] @ osc_state_reset1[..., None].conj().mT
+            self.osc_state_reset1[..., None]
+            @ self.osc_state_reset1[..., None].conj().mT
         )  # [N, N]
 
         self.rho0_reset = torch.kron(rho_osc0, rho_q_ancilla)  # [2N, 2N]
@@ -148,8 +154,14 @@ class GKP_Env(EnvBase):
         norm = torch.linalg.norm(0.5 * (self.rho0_reset - self.rho1_reset), ord="nuc")
         self.helstrom_success = 0.5 * (1.0 + norm)
 
-        proj0_osc = osc_state_reset0[..., None] @ osc_state_reset0[..., None].conj().mT
-        proj1_osc = osc_state_reset1[..., None] @ osc_state_reset1[..., None].conj().mT
+        proj0_osc = (
+            self.osc_state_reset0[..., None]
+            @ self.osc_state_reset0[..., None].conj().mT
+        )
+        proj1_osc = (
+            self.osc_state_reset1[..., None]
+            @ self.osc_state_reset1[..., None].conj().mT
+        )
         self.P0_o = torch.kron(proj0_osc, self.I_qubit)  # [2N, 2N]
         self.P1_o = torch.kron(proj1_osc, self.I_qubit)  # [2N, 2N]
         self.Pg_q = torch.kron(self.I_osc, self.P0)  # I_osc \otimes |g><g|
@@ -192,8 +204,8 @@ class GKP_Env(EnvBase):
 
         theta = torch.tanh(action[..., 0]) * torch.pi
         phi = torch.tanh(action[..., 1]) * torch.pi
-        beta_re = action[..., 2][..., None, None]
-        beta_im = action[..., 3][..., None, None]
+        beta_re = torch.tanh(action[..., 2][..., None, None]) * 7
+        beta_im = torch.tanh(action[..., 3][..., None, None]) * 7
 
         c = torch.cos(theta / 2)
         s = torch.sin(theta / 2)
@@ -207,7 +219,10 @@ class GKP_Env(EnvBase):
         M1 = torch.exp(1j * 2**0.5 * beta_im / 2 * self.lambda_x) * self.I_osc
         M2 = torch.exp(-1j * 2**0.5 * beta_re / 2 * self.lambda_p) * self.I_osc
 
-        D_beta = self.Ux @ M1 @ self.U_dagxUp @ M2 @ self.Up.conj().mT
+        phase_corr = torch.exp(
+            -1j * beta_re * beta_im / 4
+        )  # cancels e^{i beta_re*beta_im/4}
+        D_beta = phase_corr * self.Ux @ M1 @ self.U_dagxUp @ M2 @ self.Up.conj().mT
         D_beta_neg = D_beta.conj().mT.contiguous()
 
         rot = torch.kron(self.I_osc, Rq)  # [*batch, 2N, 2N]
@@ -249,11 +264,17 @@ class GKP_Env(EnvBase):
             torch.bool
         )
 
-        rho_post0 = rho_out0_post_g.clone()
-        rho_post0[meas0] = rho_out0_post_e[meas0]
+        rho_post0 = torch.where(
+            meas0[..., None, None],
+            rho_out0_post_e,
+            rho_out0_post_g,
+        )
 
-        rho_post1 = rho_out1_post_g.clone()
-        rho_post1[meas1] = rho_out1_post_e[meas1]
+        rho_post1 = torch.where(
+            meas1[..., None, None],
+            rho_out1_post_e,
+            rho_out1_post_g,
+        )
 
         self.rho_in0 = rho_post0
         self.rho_in1 = rho_post1
@@ -262,37 +283,36 @@ class GKP_Env(EnvBase):
 
         self.t += 1
 
-        # self.obs[..., 0] = 1  # meas0.to(torch.float32)
-        # self.obs[..., 1] = 1  # meas1.to(torch.float32)
+        self.obs[..., 0] = meas0.to(torch.float32)
+        self.obs[..., 1] = meas1.to(torch.float32)
 
         done = torch.zeros(*batch, 1, dtype=torch.bool, device=self.device)
         done[..., 0] = self.t >= self.T
-        reward = done.float() * (0.5 * (p0g + p1e).to(torch.float32))
-        # reward = torch.zeros(*batch, 1, dtype=torch.float32, device=self.device)
-        # if self.t >= self.T:
+        # reward = 0.5 * (p0g + p1e).to(torch.float32)
+        reward = torch.zeros(*batch, 1, dtype=torch.float32, device=self.device)
+        correct = 0.5 * (p0g + p1e).to(torch.float32)
+        reward = correct
+        if self.t >= self.T:
 
-        #     def torch_rho_to_dq(rho_torch, dims=None):
-        #         state_np = rho_torch.detach().cpu().numpy()
-        #         return dq.asqarray(state_np, dims=dims)
+            def torch_rho_to_dq(rho_torch, dims=None):
+                state_np = rho_torch.detach().cpu().numpy()
+                return dq.asqarray(state_np, dims=dims)
 
-        #     rho_in0_dq = torch_rho_to_dq(self.rho_in0, dims=(self.N, 2))
-        #     rho_in1_dq = torch_rho_to_dq(self.rho_in1, dims=(self.N, 2))
-        #     rho0_osc = dq.ptrace(rho_in0_dq, keep=0)
-        #     rho1_osc = dq.ptrace(rho_in1_dq, keep=0)
+            rho_in0_dq = torch_rho_to_dq(self.rho_in0, dims=(self.N, 2))
+            rho_in1_dq = torch_rho_to_dq(self.rho_in1, dims=(self.N, 2))
+            rho0_osc = dq.ptrace(rho_in0_dq, keep=0)
+            rho1_osc = dq.ptrace(rho_in1_dq, keep=0)
 
-        #     rho0_osc = torch.from_numpy(rho0_osc.to_numpy().copy()).to(
-        #         self.device, dtype=torch.complex128
-        #     )
-        #     rho1_osc = torch.from_numpy(rho1_osc.to_numpy().copy()).to(
-        #         self.device, dtype=torch.complex128
-        #     )
+            rho0_osc = torch.from_numpy(rho0_osc.to_numpy().copy()).to(
+                self.device, dtype=torch.complex128
+            )
+            rho1_osc = torch.from_numpy(rho1_osc.to_numpy().copy()).to(
+                self.device, dtype=torch.complex128
+            )
 
-        #     fid0 = self.osc_state_reset0.conj() @ rho0_osc @ self.osc_state_reset0
-        #     fid1 = self.osc_state_reset1.conj() @ rho1_osc @ self.osc_state_reset1
-        # reward = 0.5 * (fid0.real + fid1.real)[..., None].to(
-        #     torch.float32
-        # ) + correct.to(torch.float32)
-
+            fid0 = self.osc_state_reset0.conj() @ rho0_osc @ self.osc_state_reset0
+            fid1 = self.osc_state_reset1.conj() @ rho1_osc @ self.osc_state_reset1
+            # reward = (fid0.real + fid1.real)[..., None].to(torch.float32) + correct
         out = TensorDict(
             {
                 "observation": self.obs.clone(),
