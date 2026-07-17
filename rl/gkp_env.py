@@ -171,6 +171,8 @@ class GKP_Env(EnvBase):
         self.observation_spec = Composite(
             observation=Unbounded(shape=(2,), dtype=torch.float32),
             actions_for_rnn=Unbounded(shape=(4,), dtype=torch.float32),
+            reward_fid=Unbounded(shape=(1,), dtype=torch.float32),
+            reward_ancilla=Unbounded(shape=(1,), dtype=torch.float32),
         )
         self.action_spec = Unbounded(shape=(4,), dtype=torch.float32)
         self.reward_spec = Unbounded(shape=(1,), dtype=torch.float32)
@@ -190,6 +192,12 @@ class GKP_Env(EnvBase):
             {
                 "observation": self.obs.clone(),
                 "actions_for_rnn": torch.zeros((*batch, *self.action_spec.shape)),
+                "reward_fid": torch.zeros(
+                    *batch, 1, dtype=torch.float32, device=self.device
+                ),
+                "reward_ancilla": torch.zeros(
+                    *batch, 1, dtype=torch.float32, device=self.device
+                ),
             },
             batch_size=batch,
             device=self.device,
@@ -202,10 +210,10 @@ class GKP_Env(EnvBase):
         action = tensordict["action"]  # [*batch, 4]
         # action = torch.zeros_like(action)
 
-        theta = torch.tanh(action[..., 0]) * torch.pi
-        phi = torch.tanh(action[..., 1]) * torch.pi
-        beta_re = torch.tanh(action[..., 2][..., None, None]) * 7
-        beta_im = torch.tanh(action[..., 3][..., None, None]) * 7
+        theta = action[..., 0] * 2 * torch.pi
+        phi = action[..., 1] * 2 * torch.pi
+        beta_re = (2 * action[..., 2] - 1)[..., None, None] * 5
+        beta_im = (2 * action[..., 3] - 1)[..., None, None] * 5
 
         c = torch.cos(theta / 2)
         s = torch.sin(theta / 2)
@@ -288,10 +296,15 @@ class GKP_Env(EnvBase):
 
         done = torch.zeros(*batch, 1, dtype=torch.bool, device=self.device)
         done[..., 0] = self.t >= self.T
-        # reward = 0.5 * (p0g + p1e).to(torch.float32)
+
+        correct = torch.zeros(*batch, 1, dtype=torch.float32, device=self.device)
+        reward_fid = torch.zeros(*batch, 1, dtype=torch.float32, device=self.device)
         reward = torch.zeros(*batch, 1, dtype=torch.float32, device=self.device)
-        correct = 0.5 * (p0g + p1e).to(torch.float32)
-        reward = correct
+
+        if self.t == self.T - 1:
+            correct = 4.0 * 0.5 * (p0g + p1e).to(torch.float32)
+            reward = reward + correct
+
         if self.t >= self.T:
 
             def torch_rho_to_dq(rho_torch, dims=None):
@@ -309,15 +322,18 @@ class GKP_Env(EnvBase):
             rho1_osc = torch.from_numpy(rho1_osc.to_numpy().copy()).to(
                 self.device, dtype=torch.complex128
             )
-
             fid0 = self.osc_state_reset0.conj() @ rho0_osc @ self.osc_state_reset0
             fid1 = self.osc_state_reset1.conj() @ rho1_osc @ self.osc_state_reset1
-            # reward = (fid0.real + fid1.real)[..., None].to(torch.float32) + correct
+            reward_fid = 0.5 * (fid0.real + fid1.real)[..., None].to(torch.float32)
+            reward = reward + reward_fid
+
         out = TensorDict(
             {
                 "observation": self.obs.clone(),
                 "actions_for_rnn": action,
                 "reward": reward,
+                "reward_fid": reward_fid,
+                "reward_ancilla": correct,
                 "done": done,
                 "terminated": done,
                 "states": torch.stack((self.rho_in0, self.rho_in1), -1),
