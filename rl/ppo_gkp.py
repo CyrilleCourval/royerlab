@@ -4,6 +4,7 @@ import os
 import json
 
 import torch
+import math
 from tensordict.nn import TensorDictModule, TensorDictSequential
 from tensordict.nn.distributions import NormalParamExtractor
 from torch import nn
@@ -58,8 +59,11 @@ def train(beta, channel_gamma, a_disp, seed):
 
     class BetaParamWrapper(torch.nn.Module):
         def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-            x = 1.0 + torch.nn.functional.softplus(x)
-            return torch.chunk(x.clamp_max(10), 2, -1)
+            min_val, max_val = 0.01, 15.0
+            x = (max_val - min_val) * torch.nn.functional.sigmoid(
+                x - math.log(max_val - min_val - 1)
+            ) + min_val
+            return torch.chunk(x, 2, -1)
 
     is_fork = multiprocessing.get_start_method() == "fork"
     device = (
@@ -82,28 +86,27 @@ def train(beta, channel_gamma, a_disp, seed):
     """
     Define hyperparameters
     """
-    num_cells = 256  # number of cells in each layer i.e. output dim.
-    lr = 5e-4
+    num_cells = 256
+    lr = 5e-3
     max_grad_norm = 1.0
     critic_coeff = 0.1
 
     """
     Data collection parameters
     """
-    batch = 300
+    batch = 400
     num_epochs = 3000
     total_frames = num_epochs * batch
     num_optim_loops = 10
+    num_optim_critic_loops = 2
 
     """
     PPO parameters
     """
-    clip_epsilon = (
-        0.2  # clip value for PPO loss: see the equation in the intro for more context.
-    )
+    clip_epsilon = 0.1
     gamma = 0.99
     lmbda = 0.95
-    entropy_eps = 0.0
+    entropy_eps = 0.001
 
     # t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
     env = TransformedEnv(
@@ -143,6 +146,8 @@ def train(beta, channel_gamma, a_disp, seed):
         "a_disp": base_env.a_disp,
         "eps_ancilla": base_env.eps_ancilla,
         "num_optim_loops": num_optim_loops,
+        "num_optim_critic_loops": num_optim_critic_loops,
+        "ancilla_reward_coeff": base_env.anc_reward_coeff,
     }
     # sweep on beta
     with open(os.path.join(run_dir, "config.json"), "w") as f:
@@ -177,7 +182,6 @@ def train(beta, channel_gamma, a_disp, seed):
         in_keys=["hidden"],
         out_keys=["concentration1", "concentration0"],
     )
-
     policy_module = ProbabilisticActor(
         module=actor_net,
         spec=env.action_spec,
@@ -188,7 +192,6 @@ def train(beta, channel_gamma, a_disp, seed):
         return_log_prob=True,
         safe=True,
     )
-    # maybe detach value net
     value_net = nn.Sequential(
         ApplyFunc(torch.detach),
         nn.Linear(num_cells, num_cells, device=device),
@@ -234,58 +237,61 @@ def train(beta, channel_gamma, a_disp, seed):
         done="done",
         terminated="terminated",
     )
-    # advantage_module.set_keys(reward="reward_to_go")
     loss_module = ClipPPOLoss(
         actor_network=policy_module,
         critic_network=value_module,
         clip_epsilon=clip_epsilon,
         entropy_bonus=True,
         entropy_coeff=entropy_eps,
-        # these keys match by default but we set this for completeness
         critic_coeff=critic_coeff,
         loss_critic_type="smooth_l1",
         normalize_advantage=True,
+        separate_losses=False,
     )
 
     optim_actor = torch.optim.AdamW(policy_module.parameters(), lr, weight_decay=0.0)
     optim_critic = torch.optim.AdamW(value_module.parameters(), lr, weight_decay=0.0)
 
     scheduler_actor = torch.optim.lr_scheduler.MultiStepLR(
-        optim_actor, milestones=[100]
+        optim_actor, milestones=[50, 100]
     )
     scheduler_critic = torch.optim.lr_scheduler.MultiStepLR(
-        optim_critic, milestones=[100]
+        optim_critic, milestones=[50, 100]
     )
     logs = defaultdict(list)
-    # iterate over the collector until it reaches the total number of frames it was
-    # designed to collect:
-
-    # iterate over the collector until it reaches the total number of frames it was
-    # designed to collect:
     with set_recurrent_mode(True):
         for i, tensordict_data in enumerate(collector):
-            td = policy_module(env.reset().to(device))
-
             advantage_module(tensordict_data)
             adv_mean = tensordict_data["advantage"].mean().item()
             adv_std = tensordict_data["advantage"].std().item()
-            ess = 0
+            ess = 0.0
+            clip_frac = 0.0
+            kl_approx = 0.0
+            loss_objective_sum = 0.0
+            loss_entropy_sum = 0.0
+            grad_norm_actor_sum = 0.0
 
             for _ in range(num_optim_loops):
                 loss_vals = loss_module(tensordict_data.to(device))
-                actor_loss = (
-                    loss_vals["loss_objective"]
-                    + loss_vals["loss_entropy"]
-                    + loss_vals["loss_critic"]
-                )
+                actor_loss = loss_vals["loss_objective"] + loss_vals["loss_entropy"]
                 actor_loss.backward()
                 grad_norm_actor = torch.nn.utils.clip_grad_norm_(
                     policy_module.parameters(), max_grad_norm
                 )
                 optim_actor.step()
                 optim_actor.zero_grad()
+
                 ess += loss_vals["ESS"].item()
-            for _ in range(3):
+                clip_frac += loss_vals["clip_fraction"].item()
+                kl_approx += loss_vals["kl_approx"].item()
+
+                loss_objective_sum += loss_vals["loss_objective"].item()
+                loss_entropy_sum += loss_vals["loss_entropy"].item()
+                grad_norm_actor_sum += grad_norm_actor.item()
+
+            loss_critic_sum = 0.0
+            grad_norm_critic_sum = 0.0
+            for _ in range(num_optim_critic_loops):
                 loss_vals = loss_module(tensordict_data.to(device))
                 loss_vals["loss_critic"].backward()
                 grad_norm_critic = torch.nn.utils.clip_grad_norm_(
@@ -293,7 +299,14 @@ def train(beta, channel_gamma, a_disp, seed):
                 )
                 optim_critic.step()
                 optim_critic.zero_grad()
+
+                loss_critic_sum += loss_vals["loss_critic"].item()
+                grad_norm_critic_sum += grad_norm_critic.item()
+
             writer.add_scalar("ppo/ess", ess / num_optim_loops, i)
+            writer.add_scalar("ppo/clip_fraction", clip_frac / num_optim_loops, i)
+            writer.add_scalar("ppo/kl_approx", kl_approx / num_optim_loops, i)
+
             train_reward = (
                 tensordict_data["next", "reward"][:, :, 0].sum(1).float().mean().item()
             )
@@ -319,8 +332,8 @@ def train(beta, channel_gamma, a_disp, seed):
             logs["reward"].append(train_reward)
             logs["reward_fid"].append(fid_reward)
             logs["ancilla_reward"].append(ancilla_reward)
-            a = td["concentration1"]
-            b = td["concentration0"]
+            a = tensordict_data["concentration1"]
+            b = tensordict_data["concentration0"]
             mean = a / (a + b)
             var = a * b / ((a + b) ** 2 * (a + b + 1))
             dist = torch.distributions.Independent(torch.distributions.Beta(a, b), 1)
@@ -329,19 +342,24 @@ def train(beta, channel_gamma, a_disp, seed):
             writer.add_scalar("reward_fid/train", fid_reward, i)
             writer.add_scalar("advantage/mean", adv_mean, i)
             writer.add_scalar("advantage/std", adv_std, i)
-            # total_loss_last = actor_loss.item() + critic_loss.item()
-            # writer.add_scalar("loss/total", total_loss_last, i)
-            writer.add_scalar("loss/objective", loss_vals["loss_objective"].item(), i)
-            writer.add_scalar("loss/critic", loss_vals["loss_critic"].item(), i)
-            # writer.add_scalar("loss/dvrl", loss_dvrl["loss_DVRL"].item(), i)
-            writer.add_scalar("policy/a_mean", td["concentration1"].mean().item(), i)
-            writer.add_scalar("policy/b_mean", td["concentration0"].mean().item(), i)
+            writer.add_scalar("loss/objective", loss_objective_sum / num_optim_loops, i)
+            writer.add_scalar(
+                "loss/critic", loss_critic_sum / num_optim_critic_loops, i
+            )
+            writer.add_scalar("policy/a_mean", a.mean().item(), i)
+            writer.add_scalar("policy/b_mean", b.mean().item(), i)
             writer.add_scalar("policy/mean_mean", mean.mean().item(), i)
             writer.add_scalar("policy/var_mean", var.mean().item(), i)
             writer.add_scalar("policy/entropy_mean", dist.entropy().mean().item(), i)
-            writer.add_scalar("loss/entropy", loss_vals["loss_entropy"].item(), i)
-            writer.add_scalar("train/grad_norm_actor", grad_norm_actor, i)
-            writer.add_scalar("train/grad_norm_critic", grad_norm_critic, i)
+            writer.add_scalar("loss/entropy", loss_entropy_sum / num_optim_loops, i)
+            writer.add_scalar(
+                "train/grad_norm_actor", grad_norm_actor_sum / num_optim_loops, i
+            )
+            writer.add_scalar(
+                "train/grad_norm_critic",
+                grad_norm_critic_sum / num_optim_critic_loops,
+                i,
+            )
             # clip fraction (ppo's defense mechanism)
             scheduler_actor.step()
             scheduler_critic.step()

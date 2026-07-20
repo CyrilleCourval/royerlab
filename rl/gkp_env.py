@@ -167,6 +167,8 @@ class GKP_Env(EnvBase):
         self.Pg_q = torch.kron(self.I_osc, self.P0)  # I_osc \otimes |g><g|
         self.Pe_q = torch.kron(self.I_osc, self.P1)  # I_osc \otimes |e><e|
 
+        self.anc_reward_coeff = 1.0
+
     def _make_spec(self):
         self.observation_spec = Composite(
             observation=Unbounded(shape=(2,), dtype=torch.float32),
@@ -212,8 +214,8 @@ class GKP_Env(EnvBase):
 
         theta = action[..., 0] * 2 * torch.pi
         phi = action[..., 1] * 2 * torch.pi
-        beta_re = (2 * action[..., 2] - 1)[..., None, None] * 5
-        beta_im = (2 * action[..., 3] - 1)[..., None, None] * 5
+        beta_re = (2 * action[..., 2] - 1)[..., None, None] * 2
+        beta_im = (2 * action[..., 3] - 1)[..., None, None] * 2
 
         c = torch.cos(theta / 2)
         s = torch.sin(theta / 2)
@@ -301,11 +303,13 @@ class GKP_Env(EnvBase):
         reward_fid = torch.zeros(*batch, 1, dtype=torch.float32, device=self.device)
         reward = torch.zeros(*batch, 1, dtype=torch.float32, device=self.device)
 
-        if self.t == self.T - 1:
-            correct = 4.0 * 0.5 * (p0g + p1e).to(torch.float32)
-            reward = reward + correct
+        # if self.t == self.T - 1:
+        #     correct = self.anc_reward_coeff * 0.5 * (p0g + p1e).to(torch.float32)
+        #     reward = reward + correct
 
         if self.t >= self.T:
+            correct = self.anc_reward_coeff * 0.5 * (p0g + p1e).to(torch.float32)
+            reward = reward + correct
 
             def torch_rho_to_dq(rho_torch, dims=None):
                 state_np = rho_torch.detach().cpu().numpy()
