@@ -59,10 +59,11 @@ def train(beta, channel_gamma, a_disp, seed):
 
     class BetaParamWrapper(torch.nn.Module):
         def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-            min_val, max_val = 0.01, 15.0
-            x = (max_val - min_val) * torch.nn.functional.sigmoid(
-                x - math.log(max_val - min_val - 1)
-            ) + min_val
+            min_val, max_val = 0.2, 100.0
+            # x = (max_val - min_val) * torch.nn.functional.sigmoid(
+            #     x - math.log(max_val - min_val - 1)
+            # ) + min_val
+            x = min_val + torch.nn.functional.softplus(x)
             return torch.chunk(x, 2, -1)
 
     is_fork = multiprocessing.get_start_method() == "fork"
@@ -74,8 +75,8 @@ def train(beta, channel_gamma, a_disp, seed):
     base_env = GKP_Env(
         device=device,
         N=60,
-        T=10,
-        j_max=5,
+        T=5,
+        j_max=6,
         beta=beta,
         channel_gamma=channel_gamma,
         channel_l_max=8,
@@ -90,11 +91,10 @@ def train(beta, channel_gamma, a_disp, seed):
     lr = 5e-3
     max_grad_norm = 1.0
     critic_coeff = 0.1
-
     """
     Data collection parameters
     """
-    batch = 400
+    batch = 800
     num_epochs = 3000
     total_frames = num_epochs * batch
     num_optim_loops = 10
@@ -103,10 +103,10 @@ def train(beta, channel_gamma, a_disp, seed):
     """
     PPO parameters
     """
-    clip_epsilon = 0.1
+    clip_epsilon = 0.2
     gamma = 0.99
     lmbda = 0.95
-    entropy_eps = 0.001
+    entropy_eps = 0.005
 
     # t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
     env = TransformedEnv(
@@ -121,7 +121,7 @@ def train(beta, channel_gamma, a_disp, seed):
     """
     seed = seed
     # seed = int(torch.empty((), dtype=torch.int64).random_().item())
-    run_dir = f"logs/gkp_beta_dist/{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}_seed{seed}_gamma_{channel_gamma:.3f}_beta_{beta:.3f}_a={base_env.a_disp}"
+    run_dir = f"logs/gkp_label/{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}_seed{seed}_gamma_{channel_gamma:.3f}_beta_{beta:.3f}_a={base_env.a_disp}"
 
     os.makedirs(run_dir, exist_ok=True)
 
@@ -147,18 +147,19 @@ def train(beta, channel_gamma, a_disp, seed):
         "eps_ancilla": base_env.eps_ancilla,
         "num_optim_loops": num_optim_loops,
         "num_optim_critic_loops": num_optim_critic_loops,
-        "ancilla_reward_coeff": base_env.anc_reward_coeff,
     }
     # sweep on beta
     with open(os.path.join(run_dir, "config.json"), "w") as f:
         json.dump(config, f, indent=2)
 
     writer = SummaryWriter(run_dir)
+
+    # concatenate observation + previous action as the LSTM input
     cat_last = ApplyFunc(torch.cat, dim=-1)
     in_layer = TensorDictModule(
         cat_last, ["observation", "actions_for_rnn"], ["cat_in"]
     )
-    # input = observation + previous action + hidden state
+    # input = observation + previous action, output = hidden state
     lstm_module = LSTMModule(
         input_size=env.observation_spec["observation"].shape[-1]
         + env.action_spec.shape[-1],
@@ -192,6 +193,7 @@ def train(beta, channel_gamma, a_disp, seed):
         return_log_prob=True,
         safe=True,
     )
+    # detach input so critic gradients don't flow into shared LSTM
     value_net = nn.Sequential(
         ApplyFunc(torch.detach),
         nn.Linear(num_cells, num_cells, device=device),
@@ -253,10 +255,10 @@ def train(beta, channel_gamma, a_disp, seed):
     optim_critic = torch.optim.AdamW(value_module.parameters(), lr, weight_decay=0.0)
 
     scheduler_actor = torch.optim.lr_scheduler.MultiStepLR(
-        optim_actor, milestones=[50, 100]
+        optim_actor, milestones=[50, 100, 150], gamma=0.5
     )
     scheduler_critic = torch.optim.lr_scheduler.MultiStepLR(
-        optim_critic, milestones=[50, 100]
+        optim_critic, milestones=[50, 100, 150], gamma=0.5
     )
     logs = defaultdict(list)
     with set_recurrent_mode(True):
@@ -332,6 +334,8 @@ def train(beta, channel_gamma, a_disp, seed):
             logs["reward"].append(train_reward)
             logs["reward_fid"].append(fid_reward)
             logs["ancilla_reward"].append(ancilla_reward)
+            lr_val = optim_actor.param_groups[0]["lr"]
+            logs["lr"].append(lr_val)
             a = tensordict_data["concentration1"]
             b = tensordict_data["concentration0"]
             mean = a / (a + b)
@@ -360,6 +364,7 @@ def train(beta, channel_gamma, a_disp, seed):
                 grad_norm_critic_sum / num_optim_critic_loops,
                 i,
             )
+            writer.add_scalar("train/lr", lr_val, i)
             # clip fraction (ppo's defense mechanism)
             scheduler_actor.step()
             scheduler_critic.step()
@@ -367,6 +372,6 @@ def train(beta, channel_gamma, a_disp, seed):
     writer.flush()
     writer.close()
 
-    print((torch.trace(base_env.rho_in0).real).item())
+    print((torch.trace(base_env.rho_in[0]).real).item())
 
     return np.array(logs["reward"]), base_env.helstrom_success.item()
