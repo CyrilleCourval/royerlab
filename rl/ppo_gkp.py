@@ -39,7 +39,7 @@ from gkp_env import GKP_Env
 from dvrl import DVRL, DVRLLoss
 
 
-def train(beta, channel_gamma, a_disp, seed):
+def train(beta, channel_gamma, a_disp, seed, T=5):
 
     class ApplyFunc(torch.nn.Module):
         """A module that applies a function on the input during forward."""
@@ -75,7 +75,7 @@ def train(beta, channel_gamma, a_disp, seed):
     base_env = GKP_Env(
         device=device,
         N=60,
-        T=5,
+        T=T,
         j_max=6,
         beta=beta,
         channel_gamma=channel_gamma,
