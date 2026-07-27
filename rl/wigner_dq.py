@@ -16,49 +16,47 @@ def torch_rho_to_dq(rho_torch, dims=None):
     return dq.asqarray(state_np, dims=dims)
 
 
-betas = np.linspace(0.05, 0.8, 7)
+import matplotlib.pyplot as plt
+
+betas = [0.15]
+
 for beta in betas:
     env = GKP_Env(
-        N=120,
-        T=10,
+        N=80,
+        T=5,
         j_max=7,
         beta=beta,
-        channel_gamma=0.1,
+        channel_gamma=0.0,
         channel_l_max=8,
+        a_disp=0.0,
+        eps_ancilla=0.0,
     )
 
-    # no loss
-    psi0_osc = torch_ket_to_dq(
-        env.coeffs0 / torch.linalg.norm(env.coeffs0, keepdim=True)
-    )
-    psi1_osc = torch_ket_to_dq(
-        env.coeffs1 / torch.linalg.norm(env.coeffs1, keepdim=True)
-    )
+    psi0_osc = torch_ket_to_dq(env.coeffs0 / torch.linalg.norm(env.coeffs0))
 
-    # after loss channel
-    rho0 = torch_rho_to_dq(env.rho0_reset, dims=(env.N, 2))
-    rho1 = torch_rho_to_dq(env.rho1_reset, dims=(env.N, 2))
+    psi1_osc = torch_ket_to_dq(env.coeffs1 / torch.linalg.norm(env.coeffs1))
 
-    rho0_osc = dq.ptrace(rho0, keep=0)
-    rho1_osc = dq.ptrace(rho1, keep=0)
+    bg = "#f3eee8"
 
-    fig, axes = plt.subplots(2, 2, figsize=(12, 10))
+    # GKP 0
+    fig = plt.figure(figsize=(6, 5), facecolor=bg)
+    ax = plt.gca()
+    ax.set_facecolor(bg)
 
-    dq.plot.wigner(psi0_osc, ax=axes[0, 0], xmax=6.0, npixels=201, colorbar=False)
-    axes[0, 0].set_title(f"Pre-loss $|0_L>$, beta={env.beta}")
-
-    dq.plot.wigner(psi1_osc, ax=axes[0, 1], xmax=6.0, npixels=201, colorbar=False)
-    axes[0, 1].set_title(f"Pre-loss $|1_L>$, beta={env.beta}")
-
-    dq.plot.wigner(rho0_osc, ax=axes[1, 0], xmax=6.0, npixels=201, colorbar=False)
-    axes[1, 0].set_title(
-        f"Post-loss $|0_L>$, beta={env.beta}, gamma={env.channel_gamma}"
-    )
-
-    dq.plot.wigner(rho1_osc, ax=axes[1, 1], xmax=6.0, npixels=201, colorbar=False)
-    axes[1, 1].set_title(
-        f"Post-loss $|1_L>$, beta={env.beta}, gamma={env.channel_gamma}"
-    )
+    dq.plot.wigner(psi0_osc, xmax=5.0, npixels=401, colorbar=True)
 
     plt.tight_layout()
-    plt.savefig(f"figures/wigner/N={env.N}_beta={beta}_gamma={env.channel_gamma}.pdf")
+    plt.savefig(f"figures/wigner/GKP0_beta_{beta}.png", dpi=300, facecolor=bg)
+    plt.close()
+
+    # GKP 1
+    fig = plt.figure(figsize=(6, 5), facecolor=bg)
+    ax = plt.gca()
+    ax.set_facecolor(bg)
+
+    dq.plot.wigner(psi1_osc, xmax=5.0, npixels=401, colorbar=True)
+
+    plt.tight_layout()
+    plt.savefig(f"figures/wigner/GKP1_beta_{beta}.png", dpi=300, facecolor=bg)
+    plt.close()
+    # plt.savefig(f"figures/wigner/N={env.N}_beta={beta}_gamma={env.channel_gamma}.pdf")
