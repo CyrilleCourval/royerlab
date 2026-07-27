@@ -11,8 +11,8 @@ task_id = int(sys.argv[1])  # get the value of the $SLURM_ARRAY_TASK_ID
 
 seed = int(torch.empty((), dtype=torch.int64).random_().item())
 
-Ts = [2, 3, 4, 5, 6, 8]  # feedback rounds, matches T in GKP_Env
-betas = np.linspace(0.1, 0.8, 6)
+Ts = [5]  # feedback rounds, matches T in GKP_Env
+betas = [0.3]
 gamma = 0.0
 a_disp = 0.0
 

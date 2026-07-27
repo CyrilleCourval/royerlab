@@ -88,13 +88,13 @@ def train(beta, channel_gamma, a_disp, seed, T=5):
     Define hyperparameters
     """
     num_cells = 256
-    lr = 5e-3
+    lr = 1e-3
     max_grad_norm = 1.0
     critic_coeff = 0.1
     """
     Data collection parameters
     """
-    batch = 800
+    batch = 200
     num_epochs = 3000
     total_frames = num_epochs * batch
     num_optim_loops = 10
