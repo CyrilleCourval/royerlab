@@ -142,11 +142,11 @@ class GKP_Env(EnvBase):
         self.rho0_reset = torch.kron(rho_osc0, rho_q_ancilla)  # [2N, 2N]
         self.rho1_reset = torch.kron(rho_osc1, rho_q_ancilla)  # [2N, 2N]
 
-        # self.rho0_reset = self.loss_channel(self.rho0_reset)
-        # self.rho1_reset = self.loss_channel(self.rho1_reset)
+        self.rho0_reset = self.loss_channel(self.rho0_reset)
+        self.rho1_reset = self.loss_channel(self.rho1_reset)
 
-        # self.rho0_reset = self.rand_disp_channel(rho=self.rho0_reset)
-        # self.rho1_reset = self.rand_disp_channel(rho=self.rho1_reset)
+        self.rho0_reset = self.rand_disp_channel(rho=self.rho0_reset)
+        self.rho1_reset = self.rand_disp_channel(rho=self.rho1_reset)
 
         norm = torch.linalg.norm(0.5 * (self.rho0_reset - self.rho1_reset), ord="nuc")
         self.helstrom_success = 0.5 * (1.0 + norm)
