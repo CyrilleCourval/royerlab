@@ -338,31 +338,33 @@ class GKP_Env(EnvBase):
 # observation après n steps (à place de chaque step) Baptiste tres intéressé
 
 
-# from torchrl.envs import TransformedEnv, BatchSizeTransform
+from torchrl.envs import TransformedEnv, BatchSizeTransform
 
-# base_env = GKP_Env(
-#     device=None,
-#     N=60,
-#     T=2,
-#     j_max=5,
-#     beta=0.3,
-#     channel_gamma=0.5,
-#     channel_l_max=8,
-#     a_disp=0.3,
-#     eps_ancilla=0.0,
-# )
-# env = TransformedEnv(base_env, BatchSizeTransform(batch_size=[100]))
-# rollout_end = env.rollout(env.T)[:, -1]
-# print(rollout_end[("next", "reward")].mean(), rollout_end[("next", "reward")].std())
+base_env = GKP_Env(
+    device=None,
+    N=60,
+    T=2,
+    j_max=5,
+    beta=0.3,
+    channel_gamma=0.5,
+    channel_l_max=8,
+    a_disp=0.3,
+    eps_ancilla=0.0,
+)
+env = TransformedEnv(base_env, BatchSizeTransform(batch_size=[100]))
+rollout_end = env.rollout(env.T)[:, -1]
+print(rollout_end[("next", "reward")].mean(), rollout_end[("next", "reward")].std())
 
 
-# from matplotlib import pyplot as plt
-# import dynamiqs as dq
+from matplotlib import pyplot as plt
+import dynamiqs as dq
 
-# rho0_out, rho1_out = torch.split(rollout_end["next", "states"], 1, -1)
-# rho0 = dq.ptrace(dq.asqarray(rho0_out[0, ..., 0], (60, 2)), 0)
-# rho1 = dq.ptrace(dq.asqarray(rho1_out[0, ..., 0], (60, 2)), 0)
-# dq.plot.wigner(rho0, xmax=60**0.5, ymax=60**0.5)
-# dq.plot.wigner(rho1, xmax=60**0.5, ymax=60**0.5)
-# dq.plot.wigner(rho0 - rho1)
-# plt.show()
+rho = rollout_end["next", "states"][0]
+rho = dq.ptrace(dq.asqarray(rho, (60, 2)), 0)
+psi_ref = dq.asqarray(env.osc_state_reset0[:, None], (60,))
+rho_ref = psi_ref @ psi_ref.conj().mT
+
+dq.plot.wigner(rho, xmax=60**0.5, ymax=60**0.5)
+dq.plot.wigner(rho_ref, xmax=60**0.5, ymax=60**0.5)
+dq.plot.wigner(rho - rho_ref, xmax=60**0.5, ymax=60**0.5)
+plt.show()
