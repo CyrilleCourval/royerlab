@@ -94,10 +94,10 @@ def train(beta, channel_gamma, a_disp, seed, T=5):
     """
     Data collection parameters
     """
-    batch = 200
-    num_epochs = 3000
+    batch = 500
+    num_epochs = 7000
     total_frames = num_epochs * batch
-    num_optim_loops = 10
+    num_optim_loops = 5
     num_optim_critic_loops = 2
 
     """
@@ -106,7 +106,7 @@ def train(beta, channel_gamma, a_disp, seed, T=5):
     clip_epsilon = 0.2
     gamma = 0.99
     lmbda = 0.95
-    entropy_eps = 0.005
+    entropy_eps = 0.007
 
     # t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
     env = TransformedEnv(
