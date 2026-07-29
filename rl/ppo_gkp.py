@@ -4,11 +4,9 @@ import os
 import json
 
 import torch
-import math
 from tensordict.nn import TensorDictModule, TensorDictSequential
-from tensordict.nn.distributions import NormalParamExtractor
 from torch import nn
-from torchrl.modules import set_recurrent_mode, IndependentNormal
+from torchrl.modules import set_recurrent_mode
 
 from torchrl.data.replay_buffers import ReplayBuffer
 from torchrl.data.replay_buffers.samplers import SamplerWithoutReplacement
@@ -19,9 +17,7 @@ from torchrl.envs import (
     TransformedEnv,
     InitTracker,
     BatchSizeTransform,
-    TensorDictPrimer,
 )
-from torchrl.data import Unbounded
 from torch.utils.tensorboard import SummaryWriter
 from torchrl.modules import (
     ProbabilisticActor,
@@ -36,7 +32,6 @@ import time
 import numpy as np
 
 from gkp_env import GKP_Env
-from dvrl import DVRL, DVRLLoss
 
 
 def train(beta, channel_gamma, a_disp, seed, T=5):
@@ -147,6 +142,7 @@ def train(beta, channel_gamma, a_disp, seed, T=5):
         "eps_ancilla": base_env.eps_ancilla,
         "num_optim_loops": num_optim_loops,
         "num_optim_critic_loops": num_optim_critic_loops,
+        "helstrom_bound": base_env.helstrom_success.item(),
     }
     # sweep on beta
     with open(os.path.join(run_dir, "config.json"), "w") as f:
