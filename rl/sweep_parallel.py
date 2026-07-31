@@ -14,7 +14,7 @@ seed = int(torch.empty((), dtype=torch.int64).random_().item())
 Ts = [5]  # feedback rounds, matches T in GKP_Env
 betas = [0.3]
 gamma = 0.1
-a_disp = 0.01
+a_disp = 0.0
 
 T = Ts[task_id]
 

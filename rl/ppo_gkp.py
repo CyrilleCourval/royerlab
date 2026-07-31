@@ -85,14 +85,14 @@ def train(beta, channel_gamma, a_disp, seed, T=5):
     num_cells = 256
     lr = 1e-3
     max_grad_norm = 1.0
-    critic_coeff = 0.1
+    critic_coeff = 0.3
     """
     Data collection parameters
     """
-    batch = 500
-    num_epochs = 7000
+    batch = 450
+    num_epochs = 5000
     total_frames = num_epochs * batch
-    num_optim_loops = 5
+    num_optim_loops = 12
     num_optim_critic_loops = 2
 
     """
@@ -101,7 +101,7 @@ def train(beta, channel_gamma, a_disp, seed, T=5):
     clip_epsilon = 0.2
     gamma = 0.99
     lmbda = 0.95
-    entropy_eps = 0.007
+    entropy_eps = 0.004
 
     # t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
     env = TransformedEnv(
