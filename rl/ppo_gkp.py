@@ -83,17 +83,17 @@ def train(beta, channel_gamma, a_disp, seed, T=5):
     Define hyperparameters
     """
     num_cells = 256
-    lr = 1e-3
+    lr = 3e-4
     max_grad_norm = 1.0
-    critic_coeff = 0.3
+    critic_coeff = 0.1
     """
     Data collection parameters
     """
-    batch = 450
-    num_epochs = 5000
+    batch = 100
+    num_epochs = 3000
     total_frames = num_epochs * batch
-    num_optim_loops = 12
-    num_optim_critic_loops = 2
+    num_optim_loops = 15
+    num_optim_critic_loops = 3
 
     """
     PPO parameters
@@ -101,7 +101,7 @@ def train(beta, channel_gamma, a_disp, seed, T=5):
     clip_epsilon = 0.2
     gamma = 0.99
     lmbda = 0.95
-    entropy_eps = 0.004
+    entropy_eps = 0.005
 
     # t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
     env = TransformedEnv(
@@ -362,8 +362,8 @@ def train(beta, channel_gamma, a_disp, seed, T=5):
             )
             writer.add_scalar("train/lr", lr_val, i)
             # clip fraction (ppo's defense mechanism)
-            scheduler_actor.step()
-            scheduler_critic.step()
+            # scheduler_actor.step()
+            # scheduler_critic.step()
 
     writer.flush()
     writer.close()

@@ -12,16 +12,16 @@ task_id = int(sys.argv[1])  # get the value of the $SLURM_ARRAY_TASK_ID
 seed = int(torch.empty((), dtype=torch.int64).random_().item())
 
 Ts = [5]  # feedback rounds, matches T in GKP_Env
-betas = [0.3]
+beta = 0.3
 gamma = 0.1
-a_disp = 0.0
+a_disps = np.linspace(0.0, 0.2, 6)
 
 T = Ts[task_id]
 
 os.makedirs("figures", exist_ok=True)
 fig, ax = plt.subplots()
 stats = []
-for beta in betas:
+for a_disp in a_disps:
     rewards, helstrom = train(
         beta=beta, T=T, channel_gamma=gamma, seed=seed, a_disp=a_disp
     )
@@ -30,16 +30,6 @@ for beta in betas:
     )
     (line,) = ax.plot(rewards, label=f"beta={beta:.3f}", linewidth=0.8)
     ax.axhline(helstrom, linestyle=":", color=line.get_color())
-
-ax.set_title(f"T={T}")
-ax.set_xlabel("epoch")
-ax.set_ylabel("reward")
-ax.legend()
-fig.savefig(
-    f"figures/{time.strftime('%Y-%m-%d_%Hh%M', time.localtime())}_T_{T}.pdf",
-    bbox_inches="tight",
-)
-plt.close(fig)
 
 for s in stats:
     print(s)
