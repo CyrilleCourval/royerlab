@@ -58,3 +58,23 @@ def gkp_coeffs_n_0(n_max, j_max, beta):
 
 def gkp_coeffs_n_1(n_max, j_max, beta):
     return np.array([gkp_coeff_1(n, j_max, beta) for n in range(n_max + 1)])
+
+
+# <n|cat+>
+def cat_coeffs_even(n_max, alpha):
+    n = np.arange(n_max + 1)
+    exp_factor = np.exp(-0.5 * np.abs(alpha) ** 2)
+    coeffs = (
+        exp_factor * (alpha**n * (1 + (-1) ** n)) / np.exp(0.5 * ss.loggamma(n + 1))
+    )
+    return coeffs
+
+
+# <n|cat->
+def cat_coeffs_odd(n_max, alpha):
+    n = np.arange(n_max + 1)
+    exp_factor = np.exp(-0.5 * np.abs(alpha) ** 2)
+    coeffs = (
+        exp_factor * (alpha**n * (1 - (-1) ** n)) / np.exp(0.5 * ss.loggamma(n + 1))
+    )
+    return coeffs

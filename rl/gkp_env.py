@@ -3,9 +3,8 @@ from tensordict import TensorDict, TensorDictBase
 
 from torchrl.data import Composite, Unbounded
 from torchrl.envs import EnvBase
-from utils import gkp_coeffs_n_0, gkp_coeffs_n_1
+from utils import gkp_coeffs_n_0, gkp_coeffs_n_1, cat_coeffs_even, cat_coeffs_odd
 from channel import PhotonLossChannel, RandomDisplacementChannel
-import dynamiqs as dq
 
 # Goal : Minimize e_m = (p(0|1)+p(1|0))/2
 # p(j|1) = Tr[|j><j|\otimes I U(|0><0|\otimes|0_L><0_L|)U^\dag]
@@ -29,10 +28,12 @@ class GKP_Env(EnvBase):
         T=5,
         j_max=4,
         beta=1,
+        alpha_cat=2,
         channel_gamma=0.1,
         channel_l_max=8,
         a_disp=1,
         eps_ancilla=0,
+        encoding="gkp",
     ):
         super().__init__(device=device, batch_size=None)
         self.gen_params(
@@ -40,15 +41,33 @@ class GKP_Env(EnvBase):
             T=T,
             j_max=j_max,
             beta=beta,
+            alpha_cat=alpha_cat,
             channel_gamma=channel_gamma,
             channel_l_max=channel_l_max,
             a_disp=a_disp,
             eps_ancilla=eps_ancilla,
+            encoding=encoding,
         )
         self._make_spec()
         if seed is None:
             seed = torch.empty((), dtype=torch.int64).random_().item()
         self.set_seed(seed)
+
+    def _logical_coeffs(self):
+        if self.encoding == "gkp":
+            coeffs0 = gkp_coeffs_n_0(self.N - 1, j_max=self.j_max, beta=self.beta)
+            coeffs1 = gkp_coeffs_n_1(self.N - 1, j_max=self.j_max, beta=self.beta)
+
+        elif self.encoding == "cat":
+            coeffs0 = cat_coeffs_even(self.N - 1, self.alpha_cat)
+            coeffs1 = cat_coeffs_odd(self.N - 1, self.alpha_cat)
+
+        else:
+            raise ValueError(f"Unknown encoding: {self.encoding}")
+
+        coeffs0 = torch.as_tensor(coeffs0, dtype=torch.complex128, device=self.device)
+        coeffs1 = torch.as_tensor(coeffs1, dtype=torch.complex128, device=self.device)
+        return coeffs0, coeffs1
 
     def gen_params(
         self,
@@ -56,19 +75,23 @@ class GKP_Env(EnvBase):
         T,
         j_max,
         beta,
+        alpha_cat,
         channel_gamma=0.1,
         channel_l_max=8,
         a_disp=0,
         eps_ancilla=0,
+        encoding="gkp",
     ) -> TensorDictBase:
         self.N = N
         self.T = T
         self.j_max = j_max
         self.beta = beta
+        self.alpha_cat = alpha_cat
         self.channel_gamma = channel_gamma
         self.channel_l_max = channel_l_max
         self.a_disp = a_disp
         self.eps_ancilla = eps_ancilla
+        self.encoding = encoding
 
         idx_for_a = torch.arange(1, self.N, device=self.device).float()
         a = torch.diag(torch.sqrt(idx_for_a), 1).to(torch.complex128)
@@ -111,16 +134,8 @@ class GKP_Env(EnvBase):
         else:
             rho_q_ancilla = plus
 
-        self.coeffs0 = torch.as_tensor(
-            gkp_coeffs_n_0(self.N - 1, j_max=j_max, beta=beta),
-            dtype=torch.complex128,
-            device=self.device,
-        )
-        self.coeffs1 = torch.as_tensor(
-            gkp_coeffs_n_1(self.N - 1, j_max=j_max, beta=beta),
-            dtype=torch.complex128,
-            device=self.device,
-        )
+        self.coeffs0, self.coeffs1 = self._logical_coeffs()
+
         self.obs_reset = torch.zeros(2, dtype=torch.float32, device=self.device)
 
         self.osc_state_reset0 = self.coeffs0 / torch.linalg.norm(

@@ -13,15 +13,15 @@ reader1 = SummaryReader(
 
 df1 = reader1.scalars
 tag_df1 = df1[df1["tag"] == "reward/train"].sort_values("step").copy()
-
+tag_df1 = tag_df1[tag_df1["step"] <= 3000].copy()
 smooth_weight = 0.99
 
 tag_df1["smoothed"] = tag_df1["value"].ewm(alpha=1 - smooth_weight, adjust=False).mean()
 
 plt.plot(tag_df1["step"], tag_df1["value"], alpha=0.25, label="raw")
 plt.plot(tag_df1["step"], tag_df1["smoothed"], linewidth=2, label="smoothed")
-plt.axhline(0.996, linewidth=1, linestyle="--", label="Helstrom bound")
-plt.xlabel("step")
+plt.axhline(0.996, linewidth=1, linestyle="--", label="Helstrom bound = 0.996")
+plt.xlabel("epoch")
 plt.ylabel("reward")
 plt.legend()
 plt.tight_layout()
