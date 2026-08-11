@@ -1,5 +1,5 @@
-import scipy.special as ss
 import numpy as np
+import scipy.special as ss
 
 
 def roots_hermite(n):

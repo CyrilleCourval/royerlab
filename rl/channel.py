@@ -1,10 +1,12 @@
-import torch
-import scipy as sp
 import numpy as np
+import scipy as sp
+import torch
 
 
 # https://arxiv.org/pdf/1708.05010
 class PhotonLossChannel:
+    """Apply a photon-loss channel to the oscillator state."""
+
     def __init__(self, gamma: float, l_max: int, N: int, I_qubit: torch.Tensor):
         device = I_qubit.device
 
@@ -25,6 +27,8 @@ class PhotonLossChannel:
 
 # https://arxiv.org/pdf/1012.4266
 class RandomDisplacementChannel:
+    """Apply a random displacement to the oscillator state."""
+
     def __init__(
         self,
         a: float,

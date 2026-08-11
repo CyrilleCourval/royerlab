@@ -6,18 +6,14 @@ from torchrl.envs import EnvBase
 from utils import gkp_coeffs_n_0, gkp_coeffs_n_1, cat_coeffs_even, cat_coeffs_odd
 from channel import PhotonLossChannel, RandomDisplacementChannel
 
-# Goal : Minimize e_m = (p(0|1)+p(1|0))/2
-# p(j|1) = Tr[|j><j|\otimes I U(|0><0|\otimes|0_L><0_L|)U^\dag]
-# U is the transform to optimize
-
-# U = [ctrl_qubit displacement_osc Rotation_qubit] N times
-# Rotation in xy plane
-
-# Ctrl D(beta) can be written as
-# D(beta/2)*[|0><0|+|1><1|\otimes D(-beta/2)]
-
 
 class GKP_Env(EnvBase):
+    """Environment for learning a qubit/oscillator control sequence.
+
+    The agent acts on an ancilla qubit and a bosonic mode to maximize the
+    distinguishability of two initial logical states.
+    """
+
     batch_locked = False
 
     def __init__(
@@ -54,6 +50,7 @@ class GKP_Env(EnvBase):
         self.set_seed(seed)
 
     def _logical_coeffs(self):
+        # Choose the logical basis states for the selected encoding.
         if self.encoding == "gkp":
             coeffs0 = gkp_coeffs_n_0(self.N - 1, j_max=self.j_max, beta=self.beta)
             coeffs1 = gkp_coeffs_n_1(self.N - 1, j_max=self.j_max, beta=self.beta)
@@ -127,7 +124,7 @@ class GKP_Env(EnvBase):
         self.P0[0, 0] = 1.0
         self.P1[1, 1] = 1.0
 
-        # reset the ancilla in the |+> state
+        # Reset the ancilla in the |+> state unless a small bias is requested.
         plus = 0.5 * torch.ones(2, 2, dtype=torch.complex128, device=self.device)
         if eps_ancilla > 0:
             rho_q_ancilla = (1 - eps_ancilla) * self.P0 + eps_ancilla * self.P1
@@ -136,6 +133,7 @@ class GKP_Env(EnvBase):
 
         self.coeffs0, self.coeffs1 = self._logical_coeffs()
 
+        # Precompute the reset states and the projectors used throughout training.
         self.obs_reset = torch.zeros(2, dtype=torch.float32, device=self.device)
 
         self.osc_state_reset0 = self.coeffs0 / torch.linalg.norm(
@@ -223,8 +221,9 @@ class GKP_Env(EnvBase):
         if self.obs.shape != (*batch, 2):
             self.obs = torch.broadcast_to(self.obs_reset, (*batch, 2)).clone()
         action = tensordict["action"]  # [*batch, 4]
-        # action = torch.zeros_like(action)
 
+        # Map the continuous action to a simple control unitary: a qubit rotation,
+        # a displacement on the oscillator, and a second qubit rotation.
         theta = action[..., 0] * torch.pi
         phi = action[..., 1] * 2 * torch.pi
         beta_re = (2 * action[..., 2] - 1)[..., None, None] * 2.0
@@ -295,9 +294,9 @@ class GKP_Env(EnvBase):
 
             prob = torch.stack([pg[..., 0], pe[..., 0]], dim=-1)  # [batch, 2]
 
-            sum = (prob.clamp(min=0.0)).sum(-1, keepdim=True) + 1e-12
+            prob_sum = (prob.clamp(min=0.0)).sum(-1, keepdim=True) + 1e-12
 
-            prob = prob / sum
+            prob = prob / prob_sum
 
             # meas = 0 -> |g>, meas = 1 -> |e>
             meas = torch.multinomial(prob, num_samples=1, replacement=True)[..., 0].to(
@@ -343,43 +342,3 @@ class GKP_Env(EnvBase):
         if seed is not None:
             torch.manual_seed(seed)
         self.seed = seed
-
-
-# possibilité de rajouter des contraintes sur l'état final de l'oscillateur
-# possibilité de rajouter un autre opérateur dans le step (perte photon à chaque step?)
-# possibilité de rajouter des erreurs sur l'état initial de l'ancilla
-# "" qudit au lieu de qubit |0 1 2> oscillateur (ben brock)
-# faire varier T
-# observation après n steps (à place de chaque step) Baptiste tres intéressé
-
-
-# from torchrl.envs import TransformedEnv, BatchSizeTransform
-
-# base_env = GKP_Env(
-#     device=None,
-#     N=60,
-#     T=2,
-#     j_max=5,
-#     beta=0.3,
-#     channel_gamma=0.5,
-#     channel_l_max=8,
-#     a_disp=0.3,
-#     eps_ancilla=0.0,
-# )
-# env = TransformedEnv(base_env, BatchSizeTransform(batch_size=[100]))
-# rollout_end = env.rollout(env.T)[:, -1]
-# print(rollout_end[("next", "reward")].mean(), rollout_end[("next", "reward")].std())
-
-
-# from matplotlib import pyplot as plt
-# import dynamiqs as dq
-
-# rho = rollout_end["next", "states"][0]
-# rho = dq.ptrace(dq.asqarray(rho, (60, 2)), 0)
-# psi_ref = dq.asqarray(env.osc_state_reset0[:, None], (60,))
-# rho_ref = psi_ref @ psi_ref.conj().mT
-
-# dq.plot.wigner(rho, xmax=60**0.5, ymax=60**0.5)
-# dq.plot.wigner(rho_ref, xmax=60**0.5, ymax=60**0.5)
-# dq.plot.wigner(rho - rho_ref, xmax=60**0.5, ymax=60**0.5)
-# plt.show()

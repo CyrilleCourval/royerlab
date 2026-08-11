@@ -1,40 +1,31 @@
 from collections import defaultdict
 
-import os
 import json
+import os
+import time
+import multiprocessing
 
+import numpy as np
 import torch
 from tensordict.nn import TensorDictModule, TensorDictSequential
 from torch import nn
-from torchrl.modules import set_recurrent_mode
-
-from torchrl.data.replay_buffers import ReplayBuffer
-from torchrl.data.replay_buffers.samplers import SamplerWithoutReplacement
-from torchrl.data.replay_buffers.storages import LazyTensorStorage
-from torchrl.collectors import SyncDataCollector
-from torchrl.envs import (
-    Compose,
-    TransformedEnv,
-    InitTracker,
-    BatchSizeTransform,
-)
 from torch.utils.tensorboard import SummaryWriter
+from torchrl.collectors import SyncDataCollector
+from torchrl.envs import Compose, TransformedEnv, InitTracker, BatchSizeTransform
 from torchrl.modules import (
     ProbabilisticActor,
     ValueOperator,
     ActorValueOperator,
     LSTMModule,
+    set_recurrent_mode,
 )
 from torchrl.objectives import ClipPPOLoss
 from torchrl.objectives.value import GAE
-import multiprocessing
-import time
-import numpy as np
-
 from gkp_env import GKP_Env
 
 
 def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
+    """Train a PPO agent for the GKP-like control task."""
 
     class ApplyFunc(torch.nn.Module):
         """A module that applies a function on the input during forward."""
@@ -53,14 +44,14 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
                 return self.func(x, *self.func_args, **self.func_kwargs)
 
     class BetaParamWrapper(torch.nn.Module):
+        """Convert policy logits into positive Beta concentration parameters."""
+
         def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-            min_val, max_val = 0.2, 100.0
-            # x = (max_val - min_val) * torch.nn.functional.sigmoid(
-            #     x - math.log(max_val - min_val - 1)
-            # ) + min_val
+            min_val = 0.2
             x = min_val + torch.nn.functional.softplus(x)
             return torch.chunk(x, 2, -1)
 
+    # Use CUDA when available, but avoid it on forked workers.
     is_fork = multiprocessing.get_start_method() == "fork"
     device = (
         torch.device(0)
@@ -81,31 +72,24 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
         encoding="cat",
     )
 
-    """
-    Define hyperparameters
-    """
+    # Network and optimizer hyperparameters.
     num_cells = 256
     lr = 1e-4
     max_grad_norm = 1.0
     critic_coeff = 0.5
-    """
-    Data collection parameters
-    """
+
+    # Rollout and PPO training settings.
     batch = 350
     num_epochs = 5000
     total_frames = num_epochs * batch
     num_optim_loops = 10
     num_optim_critic_loops = 2
-
-    """
-    PPO parameters
-    """
     clip_epsilon = 0.2
     gamma = 0.99
     lmbda = 0.95
     entropy_eps = 0.005
 
-    # t = Reward2GoTransform(gamma=0.99, out_keys=[("next", "reward_to_go")])
+    # Build the environment with a batch size matching the PPO rollout size.
     env = TransformedEnv(
         base_env,
         Compose(
@@ -113,11 +97,7 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
             InitTracker(),
         ),
     )
-    """
-    Save parameters
-    """
-    seed = seed
-    # seed = int(torch.empty((), dtype=torch.int64).random_().item())
+    # Save run metadata and logs under a timestamped directory.
     run_dir = f"logs/cat/{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}_seed{seed}_gamma_{channel_gamma:.3f}_beta_{beta:.3f}_a={base_env.a_disp}"
 
     os.makedirs(run_dir, exist_ok=True)
@@ -154,12 +134,12 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
 
     writer = SummaryWriter(run_dir)
 
-    # concatenate observation + previous action as the LSTM input
+    # Concatenate the current observation and the previous action for the recurrent policy.
     cat_last = ApplyFunc(torch.cat, dim=-1)
     in_layer = TensorDictModule(
         cat_last, ["observation", "actions_for_rnn"], ["cat_in"]
     )
-    # input = observation + previous action, output = hidden state
+    # The LSTM summarizes the history before the actor and critic read it.
     lstm_module = LSTMModule(
         input_size=env.observation_spec["observation"].shape[-1]
         + env.action_spec.shape[-1],
@@ -222,10 +202,6 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
         device=device,
         postproc=None,
     )
-    replay_buffer = ReplayBuffer(
-        storage=LazyTensorStorage(max_size=batch * base_env.T),
-        sampler=SamplerWithoutReplacement(),
-    )
     advantage_module = GAE(
         gamma=gamma,
         lmbda=lmbda,
@@ -263,9 +239,7 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
     logs = defaultdict(list)
     with set_recurrent_mode(True):
         for i, tensordict_data in enumerate(collector):
-            # advantage_module(tensordict_data)
-            # adv_mean = tensordict_data["advantage"].mean().item()
-            # adv_std = tensordict_data["advantage"].std().item()
+            # Run the PPO updates on the collected batch.
             ess = 0.0
             clip_frac = 0.0
             kl_approx = 0.0

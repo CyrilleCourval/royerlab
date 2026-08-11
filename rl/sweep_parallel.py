@@ -6,11 +6,13 @@ import torch
 
 from ppo_gkp import train
 
-task_id = int(sys.argv[1])  # get the value of the $SLURM_ARRAY_TASK_ID
+# Read the SLURM array index passed to the job.
+task_id = int(sys.argv[1])
 
 seed = int(torch.empty((), dtype=torch.int64).random_().item())
 
-Ts = [10]  # feedback rounds, matches T in GKP_Env
+# Sweep over a small set of settings for quick parallel runs.
+Ts = [10]
 beta = 0.3
 gamma = 0.0
 alphas = [1.5]
