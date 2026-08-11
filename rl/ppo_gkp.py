@@ -72,11 +72,11 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
         improved numerical stability for the computation of log_prob.
         """
 
-        threshold = 50
+        threshold = 100
 
         def log_prob(self, value):
             # Compute the regular log_prob
-            concentrations: torch.Tensor = self._dirichlet.concentration
+            concentrations = self._dirichlet.concentration
             x = torch.stack((value, 1 - value), -1)
             beta_log_prob = (
                 torch.xlogy(concentrations - 1.0, x).sum(-1)
@@ -84,23 +84,19 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
                 - torch.lgamma(concentrations).sum(-1)
             )
             # Compute the equivalent normal log_prob
+            n = concentrations.min(-1)[0]
+            r = concentrations.max(-1)[0] / n
+            # concentrations = concentrations / n[..., None]
             mu = concentrations[..., 0] / concentrations.sum(-1)
-            normal_log_prob = (
-                -(
-                    math.log(2 * torch.pi)
-                    + torch.log(concentrations).sum(-1)
-                    - 3 * torch.log(concentrations.sum(-1))
-                    + (value - mu) ** 2
-                    * (concentrations.sum(-1) ** 3 / concentrations.prod(-1))
-                )
-                / 2
+            normal_log_prob = -0.5 * (
+                math.log(2 * torch.pi)
+                + torch.log(r)
+                - 3 * torch.log(1 + r)
+                - torch.log(n)
+                + (value - mu) ** 2 * ((1 + r) ** 3 / r) * n
             )
             # Choose the normal log_prob when appropriate
-            return torch.where(
-                concentrations.min(-1).values < self.threshold,
-                beta_log_prob,
-                normal_log_prob,
-            )
+            return torch.where(n < self.threshold, beta_log_prob, normal_log_prob)
 
     is_fork = multiprocessing.get_start_method() == "fork"
     device = (
@@ -276,6 +272,7 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
         loss_critic_type="smooth_l1",
         normalize_advantage=True,
         separate_losses=False,
+        log_explained_variance=True,
     )
 
     optim_actor = torch.optim.AdamW(policy_module.parameters(), lr, weight_decay=0.0)
@@ -303,6 +300,7 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
 
             loss_critic_sum = 0.0
             grad_norm_critic_sum = 0.0
+            explained_var_sum = 0.0
             for _ in range(num_optim_loops):
                 loss_vals = loss_module(tensordict_data.to(device))
                 actor_loss = loss_vals["loss_objective"] + loss_vals["loss_entropy"]
@@ -320,6 +318,8 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
                 loss_objective_sum += loss_vals["loss_objective"].item()
                 loss_entropy_sum += loss_vals["loss_entropy"].item()
                 grad_norm_actor_sum += grad_norm_actor.item()
+
+                explained_var_sum += loss_vals["explained_variance"].mean().item()
 
                 loss_vals["loss_critic"].backward()
                 grad_norm_critic = torch.nn.utils.clip_grad_norm_(
@@ -346,6 +346,9 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
             writer.add_scalar("ppo/ess", ess / num_optim_loops, i)
             writer.add_scalar("ppo/clip_fraction", clip_frac / num_optim_loops, i)
             writer.add_scalar("ppo/kl_approx", kl_approx / num_optim_loops, i)
+            writer.add_scalar(
+                "ppo/explained_variance", explained_var_sum / num_optim_loops, i
+            )
 
             train_reward = (
                 tensordict_data["next", "reward"][:, :, 0].sum(1).float().mean().item()
