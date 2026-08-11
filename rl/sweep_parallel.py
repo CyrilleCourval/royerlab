@@ -11,11 +11,11 @@ task_id = int(sys.argv[1])
 
 seed = int(torch.empty((), dtype=torch.int64).random_().item())
 
-# Sweep over a small set of settings for quick parallel runs.
 Ts = [10]
+Ts = [8]  # feedback rounds, matches T in GKP_Env
 beta = 0.3
 gamma = 0.0
-alphas = [1.5]
+alphas = [1.1]
 a_disp = 0.0
 
 T = Ts[task_id]

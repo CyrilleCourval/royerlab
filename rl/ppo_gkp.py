@@ -74,15 +74,16 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
 
     # Network and optimizer hyperparameters.
     num_cells = 256
-    lr = 1e-4
+    lr = 5e-5
     max_grad_norm = 1.0
-    critic_coeff = 0.5
-
-    # Rollout and PPO training settings.
-    batch = 350
+    critic_coeff = 1.0
+    """
+    Data collection parameters
+    """
+    batch = 500
     num_epochs = 5000
     total_frames = num_epochs * batch
-    num_optim_loops = 10
+    num_optim_loops = 7
     num_optim_critic_loops = 2
     clip_epsilon = 0.2
     gamma = 0.99
@@ -239,6 +240,9 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
     logs = defaultdict(list)
     with set_recurrent_mode(True):
         for i, tensordict_data in enumerate(collector):
+            advantage_module(tensordict_data)
+            adv_mean = tensordict_data["advantage"].mean().item()
+            adv_std = tensordict_data["advantage"].std().item()
             # Run the PPO updates on the collected batch.
             ess = 0.0
             clip_frac = 0.0
@@ -250,9 +254,6 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
             loss_critic_sum = 0.0
             grad_norm_critic_sum = 0.0
             for _ in range(num_optim_loops):
-                advantage_module(tensordict_data)
-                adv_mean = tensordict_data["advantage"].mean().item()
-                adv_std = tensordict_data["advantage"].std().item()
                 loss_vals = loss_module(tensordict_data.to(device))
                 actor_loss = loss_vals["loss_objective"] + loss_vals["loss_entropy"]
                 actor_loss.backward()
