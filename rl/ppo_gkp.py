@@ -1,14 +1,28 @@
 from collections import defaultdict
 
+import os
 import json
 import os
 import time
 import multiprocessing
+import math
 
 import numpy as np
 import torch
 from tensordict.nn import TensorDictModule, TensorDictSequential
 from torch import nn
+from torchrl.modules import set_recurrent_mode
+
+from torchrl.data.replay_buffers import ReplayBuffer
+from torchrl.data.replay_buffers.samplers import SamplerWithoutReplacement
+from torchrl.data.replay_buffers.storages import LazyTensorStorage
+from torchrl.collectors import SyncDataCollector
+from torchrl.envs import (
+    Compose,
+    TransformedEnv,
+    InitTracker,
+    BatchSizeTransform,
+)
 from torch.utils.tensorboard import SummaryWriter
 from torchrl.collectors import SyncDataCollector
 from torchrl.envs import Compose, TransformedEnv, InitTracker, BatchSizeTransform
@@ -21,11 +35,14 @@ from torchrl.modules import (
 )
 from torchrl.objectives import ClipPPOLoss
 from torchrl.objectives.value import GAE
+import multiprocessing
+import time
+import numpy as np
+
 from gkp_env import GKP_Env
 
 
 def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
-    """Train a PPO agent for the GKP-like control task."""
 
     class ApplyFunc(torch.nn.Module):
         """A module that applies a function on the input during forward."""
@@ -44,14 +61,47 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
                 return self.func(x, *self.func_args, **self.func_kwargs)
 
     class BetaParamWrapper(torch.nn.Module):
-        """Convert policy logits into positive Beta concentration parameters."""
-
         def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
             min_val = 0.2
             x = min_val + torch.nn.functional.softplus(x)
             return torch.chunk(x, 2, -1)
 
-    # Use CUDA when available, but avoid it on forked workers.
+    class Beta(torch.distributions.Beta):
+        """
+        Reimplementation of the Beta distribution but with
+        improved numerical stability for the computation of log_prob.
+        """
+
+        threshold = 50
+
+        def log_prob(self, value):
+            # Compute the regular log_prob
+            concentrations: torch.Tensor = self._dirichlet.concentration
+            x = torch.stack((value, 1 - value), -1)
+            beta_log_prob = (
+                torch.xlogy(concentrations - 1.0, x).sum(-1)
+                + torch.lgamma(concentrations.sum(-1))
+                - torch.lgamma(concentrations).sum(-1)
+            )
+            # Compute the equivalent normal log_prob
+            mu = concentrations[..., 0] / concentrations.sum(-1)
+            normal_log_prob = (
+                -(
+                    math.log(2 * torch.pi)
+                    + torch.log(concentrations).sum(-1)
+                    - 3 * torch.log(concentrations.sum(-1))
+                    + (value - mu) ** 2
+                    * (concentrations.sum(-1) ** 3 / concentrations.prod(-1))
+                )
+                / 2
+            )
+            # Choose the normal log_prob when appropriate
+            return torch.where(
+                concentrations.min(-1).values < self.threshold,
+                beta_log_prob,
+                normal_log_prob,
+            )
+
     is_fork = multiprocessing.get_start_method() == "fork"
     device = (
         torch.device(0)
@@ -169,7 +219,7 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
         spec=env.action_spec,
         in_keys=["concentration1", "concentration0"],
         distribution_class=lambda concentration1, concentration0: torch.distributions.Independent(
-            torch.distributions.Beta(concentration1, concentration0), 1
+            Beta(concentration1, concentration0), 1
         ),
         return_log_prob=True,
         safe=True,
@@ -240,10 +290,10 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
     logs = defaultdict(list)
     with set_recurrent_mode(True):
         for i, tensordict_data in enumerate(collector):
+            # Run the PPO updates on the collected batch.
             advantage_module(tensordict_data)
             adv_mean = tensordict_data["advantage"].mean().item()
             adv_std = tensordict_data["advantage"].std().item()
-            # Run the PPO updates on the collected batch.
             ess = 0.0
             clip_frac = 0.0
             kl_approx = 0.0
@@ -271,7 +321,6 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
                 loss_entropy_sum += loss_vals["loss_entropy"].item()
                 grad_norm_actor_sum += grad_norm_actor.item()
 
-                loss_vals = loss_module(tensordict_data.to(device))
                 loss_vals["loss_critic"].backward()
                 grad_norm_critic = torch.nn.utils.clip_grad_norm_(
                     value_module.parameters(), max_grad_norm
@@ -330,7 +379,7 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
             b = tensordict_data["concentration0"]
             mean = a / (a + b)
             var = a * b / ((a + b) ** 2 * (a + b + 1))
-            dist = torch.distributions.Independent(torch.distributions.Beta(a, b), 1)
+            dist = torch.distributions.Independent(Beta(a, b), 1)
             writer.add_scalar("reward/train", train_reward, i)
             writer.add_scalar("reward_ancilla/train", ancilla_reward, i)
             writer.add_scalar("reward_fid/train", fid_reward, i)
