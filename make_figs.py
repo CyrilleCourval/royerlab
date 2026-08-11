@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import json
 
 with open(
-    r"logs\cat\2026-08-04_10h52_seed2530845218727830592_gamma_0.000_beta_0.300_a=0.0\config.json",
+    r"logs\cat\2026-08-11_11h06_seed6464315833245531689_gamma_0.000_beta_0.300_a=0.0\config.json",
     "r",
 ) as file:
     data = json.load(file)
@@ -17,12 +17,12 @@ style_path = Path(
 plt.style.use(style_path)
 
 reader1 = SummaryReader(
-    r"logs\cat\2026-08-04_10h52_seed2530845218727830592_gamma_0.000_beta_0.300_a=0.0"
+    r"logs\cat\2026-08-11_11h06_seed6464315833245531689_gamma_0.000_beta_0.300_a=0.0"
 )
 
 df1 = reader1.scalars
 tag_df1 = df1[df1["tag"] == "reward/train"].sort_values("step").copy()
-tag_df1 = tag_df1[tag_df1["step"] <= 3000].copy()
+tag_df1 = tag_df1[tag_df1["step"] <= 4000].copy()
 smooth_weight = 0.99
 
 tag_df1["smoothed"] = tag_df1["value"].ewm(alpha=1 - smooth_weight, adjust=False).mean()

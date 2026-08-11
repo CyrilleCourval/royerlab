@@ -220,7 +220,7 @@ class GKP_Env(EnvBase):
         batch = tensordict.batch_size
         if self.obs.shape != (*batch, 2):
             self.obs = torch.broadcast_to(self.obs_reset, (*batch, 2)).clone()
-        action = tensordict["action"]  # [*batch, 4]
+        action = tensordict["action"].to(torch.float64)  # [*batch, 4]
 
         # Map the continuous action to a simple control unitary: a qubit rotation,
         # a displacement on the oscillator, and a second qubit rotation.
@@ -326,9 +326,9 @@ class GKP_Env(EnvBase):
 
         out = TensorDict(
             {
-                "observation": self.obs.clone(),
-                "actions_for_rnn": action,
-                "reward": reward,
+                "observation": self.obs.clone().to(torch.float32),
+                "actions_for_rnn": action.to(torch.float32),
+                "reward": reward.to(torch.float32),
                 "done": done,
                 "terminated": done,
                 "states": self.rho_in.clone(),
