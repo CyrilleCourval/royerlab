@@ -225,7 +225,7 @@ class GKP_Env(EnvBase):
         action = tensordict["action"]  # [*batch, 4]
         # action = torch.zeros_like(action)
 
-        theta = action[..., 0] * 2 * torch.pi
+        theta = action[..., 0] * torch.pi
         phi = action[..., 1] * 2 * torch.pi
         beta_re = (2 * action[..., 2] - 1)[..., None, None] * 2.0
         beta_im = (2 * action[..., 3] - 1)[..., None, None] * 2.0

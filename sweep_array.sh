@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --1
+#SBATCH --array=0-5
 #SBATCH --account=def-royb1501
 #SBATCH --time=04:00:00
 #SBATCH --partition=iq-royer-gpu

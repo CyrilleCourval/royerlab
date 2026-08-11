@@ -34,7 +34,7 @@ import numpy as np
 from gkp_env import GKP_Env
 
 
-def train(beta, channel_gamma, a_disp, seed, T=5):
+def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
 
     class ApplyFunc(torch.nn.Module):
         """A module that applies a function on the input during forward."""
@@ -69,31 +69,33 @@ def train(beta, channel_gamma, a_disp, seed, T=5):
     )
     base_env = GKP_Env(
         device=device,
-        N=60,
+        N=40,
         T=T,
         j_max=6,
         beta=beta,
+        alpha_cat=alpha_cat,
         channel_gamma=channel_gamma,
         channel_l_max=8,
         a_disp=a_disp,
         eps_ancilla=0.0,
+        encoding="cat",
     )
 
     """
     Define hyperparameters
     """
     num_cells = 256
-    lr = 3e-4
+    lr = 1e-4
     max_grad_norm = 1.0
-    critic_coeff = 0.1
+    critic_coeff = 0.5
     """
     Data collection parameters
     """
-    batch = 100
-    num_epochs = 3000
+    batch = 1000
+    num_epochs = 5000
     total_frames = num_epochs * batch
-    num_optim_loops = 15
-    num_optim_critic_loops = 3
+    num_optim_loops = 5
+    num_optim_critic_loops = 1
 
     """
     PPO parameters
@@ -116,7 +118,7 @@ def train(beta, channel_gamma, a_disp, seed, T=5):
     """
     seed = seed
     # seed = int(torch.empty((), dtype=torch.int64).random_().item())
-    run_dir = f"logs/gkp_label/{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}_seed{seed}_gamma_{channel_gamma:.3f}_beta_{beta:.3f}_a={base_env.a_disp}"
+    run_dir = f"logs/cat/{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}_seed{seed}_gamma_{channel_gamma:.3f}_beta_{beta:.3f}_a={base_env.a_disp}"
 
     os.makedirs(run_dir, exist_ok=True)
 
@@ -138,11 +140,13 @@ def train(beta, channel_gamma, a_disp, seed, T=5):
         "T": base_env.T,
         "j_max": base_env.j_max,
         "beta": base_env.beta,
+        "alpha_cat": alpha_cat,
         "a_disp": base_env.a_disp,
         "eps_ancilla": base_env.eps_ancilla,
         "num_optim_loops": num_optim_loops,
         "num_optim_critic_loops": num_optim_critic_loops,
         "helstrom_bound": base_env.helstrom_success.item(),
+        "encoding": base_env.encoding,
     }
     # sweep on beta
     with open(os.path.join(run_dir, "config.json"), "w") as f:
@@ -259,9 +263,9 @@ def train(beta, channel_gamma, a_disp, seed, T=5):
     logs = defaultdict(list)
     with set_recurrent_mode(True):
         for i, tensordict_data in enumerate(collector):
-            advantage_module(tensordict_data)
-            adv_mean = tensordict_data["advantage"].mean().item()
-            adv_std = tensordict_data["advantage"].std().item()
+            # advantage_module(tensordict_data)
+            # adv_mean = tensordict_data["advantage"].mean().item()
+            # adv_std = tensordict_data["advantage"].std().item()
             ess = 0.0
             clip_frac = 0.0
             kl_approx = 0.0
@@ -269,7 +273,12 @@ def train(beta, channel_gamma, a_disp, seed, T=5):
             loss_entropy_sum = 0.0
             grad_norm_actor_sum = 0.0
 
+            loss_critic_sum = 0.0
+            grad_norm_critic_sum = 0.0
             for _ in range(num_optim_loops):
+                advantage_module(tensordict_data)
+                adv_mean = tensordict_data["advantage"].mean().item()
+                adv_std = tensordict_data["advantage"].std().item()
                 loss_vals = loss_module(tensordict_data.to(device))
                 actor_loss = loss_vals["loss_objective"] + loss_vals["loss_entropy"]
                 actor_loss.backward()
@@ -287,8 +296,17 @@ def train(beta, channel_gamma, a_disp, seed, T=5):
                 loss_entropy_sum += loss_vals["loss_entropy"].item()
                 grad_norm_actor_sum += grad_norm_actor.item()
 
-            loss_critic_sum = 0.0
-            grad_norm_critic_sum = 0.0
+                loss_vals = loss_module(tensordict_data.to(device))
+                loss_vals["loss_critic"].backward()
+                grad_norm_critic = torch.nn.utils.clip_grad_norm_(
+                    value_module.parameters(), max_grad_norm
+                )
+                optim_critic.step()
+                optim_critic.zero_grad()
+
+                loss_critic_sum += loss_vals["loss_critic"].item()
+                grad_norm_critic_sum += grad_norm_critic.item()
+
             for _ in range(num_optim_critic_loops):
                 loss_vals = loss_module(tensordict_data.to(device))
                 loss_vals["loss_critic"].backward()
@@ -323,9 +341,10 @@ def train(beta, channel_gamma, a_disp, seed, T=5):
                 .item()
             )
             action_std = tensordict_data["action"].std(0).mean(0)
+            action_mean = tensordict_data["action"].mean(0).mean(0)
             # sample distribution not action
             print(
-                f"iter {i} | reward: {train_reward:.4f} | advantage_mean: {adv_mean:.4f} | advantage_std: {adv_std:.4f} | action_std: {action_std}"
+                f"iter {i} | reward: {train_reward:.4f} | advantage_mean: {adv_mean:.4f} | advantage_std: {adv_std:.4f} | action_std: {action_std} | action_mean: {action_mean}"
             )
             logs["reward"].append(train_reward)
             logs["reward_fid"].append(fid_reward)
@@ -344,7 +363,9 @@ def train(beta, channel_gamma, a_disp, seed, T=5):
             writer.add_scalar("advantage/std", adv_std, i)
             writer.add_scalar("loss/objective", loss_objective_sum / num_optim_loops, i)
             writer.add_scalar(
-                "loss/critic", loss_critic_sum / num_optim_critic_loops, i
+                "loss/critic",
+                loss_critic_sum / (num_optim_critic_loops + num_optim_loops),
+                i,
             )
             writer.add_scalar("policy/a_mean", a.mean().item(), i)
             writer.add_scalar("policy/b_mean", b.mean().item(), i)
@@ -357,7 +378,7 @@ def train(beta, channel_gamma, a_disp, seed, T=5):
             )
             writer.add_scalar(
                 "train/grad_norm_critic",
-                grad_norm_critic_sum / num_optim_critic_loops,
+                grad_norm_critic_sum / (num_optim_critic_loops + num_optim_loops),
                 i,
             )
             writer.add_scalar("train/lr", lr_val, i)
