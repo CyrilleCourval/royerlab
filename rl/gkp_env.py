@@ -227,8 +227,8 @@ class GKP_Env(EnvBase):
 
         theta = action[..., 0] * torch.pi
         phi = action[..., 1] * 2 * torch.pi
-        beta_re = (2 * action[..., 2] - 1)[..., None, None] * 2.0
-        beta_im = (2 * action[..., 3] - 1)[..., None, None] * 2.0
+        beta_re = (2 * action[..., 2] - 1)[..., None, None]
+        beta_im = (2 * action[..., 3] - 1)[..., None, None]
         theta_prime = action[..., 4] * 2 * torch.pi
 
         c = torch.cos(theta / 2)
