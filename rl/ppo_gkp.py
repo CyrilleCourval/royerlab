@@ -91,11 +91,11 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
     """
     Data collection parameters
     """
-    batch = 1000
+    batch = 350
     num_epochs = 5000
     total_frames = num_epochs * batch
-    num_optim_loops = 5
-    num_optim_critic_loops = 1
+    num_optim_loops = 10
+    num_optim_critic_loops = 2
 
     """
     PPO parameters
