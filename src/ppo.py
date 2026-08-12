@@ -24,7 +24,7 @@ from torchrl.modules import (
 from torchrl.objectives import ClipPPOLoss
 from torchrl.objectives.value import GAE
 
-from .gkp_env import GKP_Env
+from .env import GKP_Env
 
 
 def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):

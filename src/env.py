@@ -9,7 +9,7 @@ from .channel import PhotonLossChannel, RandomDisplacementChannel
 from .utils import cat_coeffs_even, cat_coeffs_odd, gkp_coeffs_n_0, gkp_coeffs_n_1
 
 
-class GKP_Env(EnvBase):
+class Env(EnvBase):
     """Environment for learning a qubit/oscillator control sequence.
 
     The agent acts on an ancilla qubit and a bosonic mode to maximize the
