@@ -1,10 +1,7 @@
 import torch
 from tensordict import TensorDict
-
 from torchrl.data import Bounded, Composite, Unbounded
-from torchrl.envs import (
-    EnvBase,
-)
+from torchrl.envs import EnvBase
 from torchrl.envs.transforms.transforms import _apply_to_composite
 from torchrl.envs.utils import check_env_specs, step_mdp
 

@@ -1,10 +1,9 @@
-import matplotlib.pyplot as plt
-import numpy as np
-import torch
-import time
 import os
 
-from ppo_gkp import train
+import numpy as np
+import torch
+
+from .ppo_gkp import train
 
 seed = int(torch.empty((), dtype=torch.int64).random_().item())
 

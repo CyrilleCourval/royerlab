@@ -1,7 +1,6 @@
 import matplotlib.pyplot as plt
 import numpy as np
-
-from gkp_env import GKP_Env
+from src.gkp_env import GKP_Env
 
 betas = np.linspace(0.005, 2, 101)
 gammas = np.linspace(0, 0.9, 101)

@@ -1,7 +1,8 @@
-import torch
-import matplotlib.pyplot as plt
-from torch.distributions import Beta
 from pathlib import Path
+
+import matplotlib.pyplot as plt
+import torch
+from torch.distributions import Beta
 
 style_path = Path(
     r"C:\Users\sircy\Downloads\BEC-group-template-main\BEC-group-template-main\Python plots\Matplotlib style\BEC_pres_ppt.mplstyle"

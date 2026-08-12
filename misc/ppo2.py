@@ -1,43 +1,30 @@
+import json
+import multiprocessing
+import os
+import time
 from collections import defaultdict
 
-import os
-import json
-
 import matplotlib.pyplot as plt
+import numpy as np
 import torch
+from fock_prep_env import FockPrepEnv
 from tensordict.nn import TensorDictModule, TensorDictSequential
 from tensordict.nn.distributions import NormalParamExtractor
 from torch import nn
-
+from torch.utils.tensorboard import SummaryWriter
 from torchrl.collectors import SyncDataCollector
 from torchrl.data.replay_buffers import ReplayBuffer
 from torchrl.data.replay_buffers.samplers import SamplerWithoutReplacement
 from torchrl.data.replay_buffers.storages import LazyTensorStorage
-from torchrl.envs import (
-    Compose,
-    DoubleToFloat,
-    StepCounter,
-    TransformedEnv,
-    InitTracker,
-    TensorDictPrimer,
-    BatchSizeTransform,
-    Reward2GoTransform,
-)
-from torch.utils.tensorboard import SummaryWriter
-from torchrl.envs.utils import check_env_specs, ExplorationType, set_exploration_type
-from torchrl.modules import (
-    ProbabilisticActor,
-    ValueOperator,
-    IndependentNormal,
-    LSTMModule,
-)
+from torchrl.envs import (BatchSizeTransform, Compose, DoubleToFloat,
+                          InitTracker, Reward2GoTransform, StepCounter,
+                          TensorDictPrimer, TransformedEnv)
+from torchrl.envs.utils import (ExplorationType, check_env_specs,
+                                set_exploration_type)
+from torchrl.modules import (IndependentNormal, LSTMModule, ProbabilisticActor,
+                             ValueOperator)
 from torchrl.objectives import ClipPPOLoss
 from torchrl.objectives.value import GAE
-import multiprocessing
-import time
-import numpy as np
-
-from fock_prep_env import FockPrepEnv
 
 is_fork = multiprocessing.get_start_method() == "fork"
 device = (

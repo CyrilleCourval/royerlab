@@ -1,10 +1,11 @@
-import sys
 import os
+import sys
+
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
-from ppo_gkp import train
+from .ppo_gkp import train
 
 # Read the SLURM array index passed to the job.
 task_id = int(sys.argv[1])

@@ -1,42 +1,28 @@
-from collections import defaultdict
-
-import os
 import json
+import math
+import multiprocessing
 import os
 import time
-import multiprocessing
-import math
+from collections import defaultdict
 
 import numpy as np
 import torch
 from tensordict.nn import TensorDictModule, TensorDictSequential
 from torch import nn
-from torchrl.modules import set_recurrent_mode
-
-from torchrl.collectors import SyncDataCollector
-from torchrl.envs import (
-    Compose,
-    TransformedEnv,
-    InitTracker,
-    BatchSizeTransform,
-)
 from torch.utils.tensorboard import SummaryWriter
 from torchrl.collectors import SyncDataCollector
-from torchrl.envs import Compose, TransformedEnv, InitTracker, BatchSizeTransform
+from torchrl.envs import BatchSizeTransform, Compose, InitTracker, TransformedEnv
 from torchrl.modules import (
-    ProbabilisticActor,
-    ValueOperator,
     ActorValueOperator,
     LSTMModule,
+    ProbabilisticActor,
+    ValueOperator,
     set_recurrent_mode,
 )
 from torchrl.objectives import ClipPPOLoss
 from torchrl.objectives.value import GAE
-import multiprocessing
-import time
-import numpy as np
 
-from gkp_env import GKP_Env
+from .gkp_env import GKP_Env
 
 
 def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):

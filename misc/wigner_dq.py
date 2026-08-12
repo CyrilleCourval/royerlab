@@ -1,9 +1,8 @@
 import dynamiqs as dq
 import matplotlib.pyplot as plt
-import torch
 import numpy as np
-
-from gkp_env import GKP_Env
+import torch
+from src.gkp_env import GKP_Env
 
 
 def torch_ket_to_dq(psi_torch):

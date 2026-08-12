@@ -1,8 +1,9 @@
 import math
 from dataclasses import dataclass
+
+import tensordict as td
 import torch
 import torchrl
-import tensordict as td
 
 # https://arxiv.org/pdf/1806.02426
 
