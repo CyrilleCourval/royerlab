@@ -90,7 +90,7 @@ class GKP_Env(EnvBase):
         self.eps_ancilla = eps_ancilla
         self.encoding = encoding
 
-        idx_for_a = torch.arange(1, self.N, device=self.device).float()
+        idx_for_a = torch.arange(1, self.N, device=self.device, dtype=torch.float64)
         a = torch.diag(torch.sqrt(idx_for_a), 1).to(torch.complex128)
         x = (a + a.conj().mT) / 2**0.5
         p = 1j * (a.conj().mT - a) / 2**0.5
@@ -204,7 +204,11 @@ class GKP_Env(EnvBase):
         return TensorDict(
             {
                 "observation": self.obs.clone(),
-                "actions_for_rnn": torch.zeros((*batch, *self.action_spec.shape)),
+                "actions_for_rnn": torch.zeros(
+                    (*batch, *self.action_spec.shape),
+                    dtype=torch.float32,
+                    device=self.device,
+                ),
                 "reward_fid": torch.zeros(
                     *batch, 1, dtype=torch.float32, device=self.device
                 ),
@@ -322,7 +326,6 @@ class GKP_Env(EnvBase):
         done[..., 0] = self.t >= self.T
 
         reward = torch.where(self.label[..., 0], pe, pg).to(torch.float32)
-        # reward = 0.5 * (pg + pe).to(torch.float32) * done.float()
 
         out = TensorDict(
             {

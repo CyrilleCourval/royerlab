@@ -119,7 +119,7 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
     num_cells = 256
     lr = 5e-5
     max_grad_norm = 1.0
-    critic_coeff = 1.0
+    critic_coeff = 2.0
     """
     Data collection parameters
     """
@@ -212,7 +212,7 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
         spec=env.action_spec,
         in_keys=["concentration1", "concentration0"],
         distribution_class=lambda concentration1, concentration0: torch.distributions.Independent(
-            Beta(concentration1, concentration0), 1
+            torch.distributions.Beta(concentration1, concentration0), 1
         ),
         return_log_prob=True,
         safe=True,
