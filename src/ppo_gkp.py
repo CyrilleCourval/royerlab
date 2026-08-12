@@ -1,3 +1,5 @@
+"""PPO training loop for GKP/cat encoding tasks."""
+
 import json
 import math
 import multiprocessing
@@ -26,6 +28,18 @@ from .gkp_env import GKP_Env
 
 
 def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
+    """Train PPO agent on GKP/cat encoding task.
+
+    Args:
+        beta: GKP squeezing parameter.
+        alpha_cat: Cat state amplitude.
+        channel_gamma: Photon loss rate.
+        a_disp: Random displacement amplitude.
+        seed: Random seed.
+        T: Number of feedback rounds.
+
+    Returns:
+        Tuple of (reward_trajectory, helstrom_bound)."""
 
     class ApplyFunc(torch.nn.Module):
         """A module that applies a function on the input during forward."""
@@ -40,8 +54,8 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
             """Apply the module on the input."""
             if len(x) == 1:
                 return self.func(x[0], *self.func_args, **self.func_kwargs)
-            else:
-                return self.func(x, *self.func_args, **self.func_kwargs)
+
+            return self.func(x, *self.func_args, **self.func_kwargs)
 
     class BetaParamWrapper(torch.nn.Module):
         def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -128,7 +142,10 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
         ),
     )
     # Save run metadata and logs under a timestamped directory.
-    run_dir = f"logs/cat/{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}_seed{seed}_gamma_{channel_gamma:.3f}_beta_{beta:.3f}_a={base_env.a_disp}"
+    run_dir = (
+        f"logs/cat/{time.strftime('%Y-%m-%d_%Hh%M',time.localtime())}_"
+        f"seed{seed}_gamma_{channel_gamma:.3f}_beta_{beta:.3f}_a={base_env.a_disp}"
+    )
 
     os.makedirs(run_dir, exist_ok=True)
 
@@ -159,7 +176,7 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
         "encoding": base_env.encoding,
     }
     # sweep on beta
-    with open(os.path.join(run_dir, "config.json"), "w") as f:
+    with open(os.path.join(run_dir, "config.json"), "w", encoding="utf-8") as f:
         json.dump(config, f, indent=2)
 
     writer = SummaryWriter(run_dir)
@@ -354,7 +371,8 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
             action_mean = tensordict_data["action"].mean(0).mean(0)
             # sample distribution not action
             print(
-                f"iter {i} | reward: {train_reward:.4f} | advantage_mean: {adv_mean:.4f} | advantage_std: {adv_std:.4f} | action_std: {action_std} | action_mean: {action_mean}"
+                f"iter {i} | reward: {train_reward:.4f} | advantage_mean: {adv_mean:.4f} | "
+                f"advantage_std: {adv_std:.4f} | action_std: {action_std} | action_mean: {action_mean}"
             )
             logs["reward"].append(train_reward)
             logs["reward_fid"].append(fid_reward)

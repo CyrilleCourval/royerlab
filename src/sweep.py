@@ -1,3 +1,4 @@
+"""Sweep over hyperparameters and visualize training results for debugging."""
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -18,7 +19,11 @@ try:
     for ax, gamma in zip(axes, gammas):
         for beta in betas:
             rewards, helstrom = train(
-                beta=beta, channel_gamma=gamma, seed=seed, a_disp=0
+                beta=beta,
+                channel_gamma=gamma,
+                seed=seed,
+                a_disp=0,
+                alpha_cat=1.0,
             )
             (line,) = ax.plot(rewards, label=f"beta={beta:.1f}")
             color = line.get_color()

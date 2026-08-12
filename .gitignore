@@ -6,3 +6,4 @@ logs/
 *.out
 *.pdf
 figures/
+.ruff_cache/

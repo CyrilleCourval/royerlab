@@ -1,3 +1,5 @@
+"""SLURM array job sweep."""
+
 import os
 import sys
 

@@ -1,3 +1,5 @@
+"""Quantum error channels implementation."""
+
 import numpy as np
 import scipy as sp
 import torch

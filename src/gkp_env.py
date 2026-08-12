@@ -1,3 +1,5 @@
+"""Environment for qubit-oscillator learning."""
+
 import torch
 from tensordict import TensorDict, TensorDictBase
 from torchrl.data import Composite, Unbounded
