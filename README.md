@@ -75,12 +75,8 @@ The function returns the reward trajectory and the Helstrom bound for the modele
 
 ## Experimental relevance
 
-The whole point of reinforcement learning is that it will learn on the fly wheter it's a simulation or an experimental setup. It is useless to train a model in simulation and exporting it in experiment, it is almost guaranteed to fail. Adapting this project to an experimental context will require one or two interns over a couple of months. 
+The whole point of reinforcement learning is that it will learn on the fly wheter it's a simulation or an experimental setup. The current simulator-based is a research prototype, experimental deployment would likely require additional adaptation and validation.
 
-## Representative results
-
-![](figures/presentation/reward_no_error_page-0001.jpg)
-This is the learning curve for a cat state with $\alpha_{\text{cat}}=1.1$.
 ## Limitations
 
 - Cat-state support is exploratory and not yet robust for large amplitudes.
