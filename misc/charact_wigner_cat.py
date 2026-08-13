@@ -19,13 +19,13 @@ env = Env(
     eps_ancilla=0.0,
 )
 
-psi_odd = env.osc_state_reset0  # odd cat
+psi_odd = env.osc_state_reset1  # odd cat
 rho_odd = psi_odd[:, None] @ psi_odd[None, :].conj()
 psi_even = env.osc_state_reset0  # even cat
 rho_even = psi_even[:, None] @ psi_even[None, :].conj()
 
-x = torch.linspace(-8, 8, 201, dtype=torch.float64, device=env.device)
-p = torch.linspace(-8, 8, 201, dtype=torch.float64, device=env.device)
+x = torch.linspace(-10, 10, 201, dtype=torch.float64, device=env.device)
+p = torch.linspace(-10, 10, 201, dtype=torch.float64, device=env.device)
 chi_odd = torch.zeros(len(p), len(x), dtype=torch.complex128, device=env.device)
 chi_even = torch.zeros(len(p), len(x), dtype=torch.complex128, device=env.device)
 
@@ -38,8 +38,9 @@ for i, pi in enumerate(p):
         chi_even[i, j] = torch.trace(rho_even @ D_beta)
 
 plt.imshow(
-    chi_odd.real.cpu().numpy() - chi_even.real.cpu().numpy(),
+    chi_odd.real.cpu().numpy(),
     extent=[x[0].item(), x[-1].item(), p[0].item(), p[-1].item()],
+    cmap="bwr",
     origin="lower",
     aspect="equal",
 )
