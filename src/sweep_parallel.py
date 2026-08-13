@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
-from .ppo import train
+from ppo import train
 
 # Read the SLURM array index passed to the job.
 task_id = int(sys.argv[1])
@@ -17,7 +17,7 @@ seed = int(torch.empty((), dtype=torch.int64).random_().item())
 Ts = [8]  # feedback rounds, matches T in GKP_Env
 beta = 0.3
 gamma = 0.0
-alphas = [1.0, 1.2, 1.4, 1.6, 1.8, 2.0]
+alphas = [2.5]
 a_disp = 0.0
 
 T = Ts[task_id]

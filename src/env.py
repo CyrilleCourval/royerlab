@@ -5,8 +5,8 @@ from tensordict import TensorDict, TensorDictBase
 from torchrl.data import Composite, Unbounded
 from torchrl.envs import EnvBase
 
-from .channel import PhotonLossChannel, RandomDisplacementChannel
-from .utils import cat_coeffs_even, cat_coeffs_odd, gkp_coeffs_n_0, gkp_coeffs_n_1
+from channel import PhotonLossChannel, RandomDisplacementChannel
+from utils import cat_coeffs_even, cat_coeffs_odd, gkp_coeffs_n_0, gkp_coeffs_n_1
 
 
 class Env(EnvBase):

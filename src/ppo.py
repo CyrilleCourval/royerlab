@@ -24,7 +24,7 @@ from torchrl.modules import (
 from torchrl.objectives import ClipPPOLoss
 from torchrl.objectives.value import GAE
 
-from .env import GKP_Env
+from env import Env
 
 
 def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
@@ -69,7 +69,7 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
         improved numerical stability for the computation of log_prob.
         """
 
-        threshold = 100
+        threshold = 500
 
         def log_prob(self, value):
             # Compute the regular log_prob
@@ -101,7 +101,7 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
         if torch.cuda.is_available() and not is_fork
         else torch.device("cpu")
     )
-    base_env = GKP_Env(
+    base_env = Env(
         device=device,
         N=40,
         T=T,
@@ -116,10 +116,10 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
     )
 
     # Network and optimizer hyperparameters.
-    num_cells = 256
-    lr = 5e-5
+    num_cells = 512
+    lr = 5e-4
     max_grad_norm = 1.0
-    critic_coeff = 2.0
+    critic_coeff = 1.0
     """
     Data collection parameters
     """
@@ -215,7 +215,7 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
         spec=env.action_spec,
         in_keys=["concentration1", "concentration0"],
         distribution_class=lambda concentration1, concentration0: torch.distributions.Independent(
-            torch.distributions.Beta(concentration1, concentration0), 1
+            Beta(concentration1, concentration0), 1
         ),
         return_log_prob=True,
         safe=True,
