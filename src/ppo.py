@@ -59,7 +59,7 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
 
     class BetaParamWrapper(torch.nn.Module):
         def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-            min_val = 0.2
+            min_val = 0.5
             x = min_val + torch.nn.functional.softplus(x)
             return torch.chunk(x, 2, -1)
 
@@ -116,22 +116,22 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
     )
 
     # Network and optimizer hyperparameters.
-    num_cells = 512
-    lr = 5e-4
+    num_cells = 256
+    lr = 5e-5
     max_grad_norm = 1.0
     critic_coeff = 1.0
     """
     Data collection parameters
     """
-    batch = 500
+    batch = 250
     num_epochs = 5000
     total_frames = num_epochs * batch
     num_optim_loops = 7
-    num_optim_critic_loops = 2
+    num_optim_critic_loops = 7
     clip_epsilon = 0.2
     gamma = 0.99
     lmbda = 0.95
-    entropy_eps = 0.005
+    entropy_eps = 0.0
 
     # Build the environment with a batch size matching the PPO rollout size.
     env = TransformedEnv(
@@ -381,6 +381,8 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
             logs["lr"].append(lr_val)
             a = tensordict_data["concentration1"]
             b = tensordict_data["concentration0"]
+            relative_diff = torch.abs(b - a) / (a + b + 1e-12)
+
             mean = a / (a + b)
             var = a * b / ((a + b) ** 2 * (a + b + 1))
             dist = torch.distributions.Independent(Beta(a, b), 1)
@@ -400,6 +402,10 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
             writer.add_scalar("policy/mean_mean", mean.mean().item(), i)
             writer.add_scalar("policy/var_mean", var.mean().item(), i)
             writer.add_scalar("policy/entropy_mean", dist.entropy().mean().item(), i)
+            writer.add_scalar(
+                "policy/relative_diff_mean", relative_diff.mean().item(), i
+            )
+            writer.add_scalar("policy/relative_diff_max", relative_diff.max().item(), i)
             writer.add_scalar("loss/entropy", loss_entropy_sum / num_optim_loops, i)
             writer.add_scalar(
                 "train/grad_norm_actor", grad_norm_actor_sum / num_optim_loops, i
