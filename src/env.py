@@ -5,8 +5,8 @@ from tensordict import TensorDict, TensorDictBase
 from torchrl.data import Composite, Unbounded
 from torchrl.envs import EnvBase
 
-from .channel import PhotonLossChannel, RandomDisplacementChannel
-from .utils import cat_coeffs_even, cat_coeffs_odd, gkp_coeffs_n_0, gkp_coeffs_n_1
+from channel import PhotonLossChannel, RandomDisplacementChannel
+from utils import cat_coeffs_even, cat_coeffs_odd, gkp_coeffs_n_0, gkp_coeffs_n_1
 
 
 class Env(EnvBase):
@@ -232,8 +232,12 @@ class Env(EnvBase):
         # a displacement on the oscillator, and a second qubit rotation.
         theta = action[..., 0] * torch.pi
         phi = action[..., 1] * 2 * torch.pi
-        beta_re = (2 * action[..., 2] - 1)[..., None, None] * abs(self.alpha_cat / 1.1)
-        beta_im = (2 * action[..., 3] - 1)[..., None, None] * abs(self.alpha_cat / 1.1)
+        beta_re = (2 * action[..., 2] - 1)[
+            ..., None, None
+        ]  # * abs(self.alpha_cat / 1.1)
+        beta_im = (2 * action[..., 3] - 1)[
+            ..., None, None
+        ]  # * abs(self.alpha_cat / 1.1)
         theta_prime = action[..., 4] * 2 * torch.pi
 
         c = torch.cos(theta / 2)

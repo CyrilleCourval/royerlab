@@ -59,7 +59,7 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
 
     class BetaParamWrapper(torch.nn.Module):
         def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-            min_val = 0.5
+            min_val = 0.2
             x = min_val + torch.nn.functional.softplus(x)
             return torch.chunk(x, 2, -1)
 
@@ -69,7 +69,7 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
         improved numerical stability for the computation of log_prob.
         """
 
-        threshold = 500
+        threshold = 100
 
         def log_prob(self, value):
             # Compute the regular log_prob
@@ -123,11 +123,11 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
     """
     Data collection parameters
     """
-    batch = 250
+    batch = 500
     num_epochs = 5000
     total_frames = num_epochs * batch
     num_optim_loops = 7
-    num_optim_critic_loops = 7
+    num_optim_critic_loops = 2
     clip_epsilon = 0.2
     gamma = 0.99
     lmbda = 0.95
@@ -215,7 +215,7 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
         spec=env.action_spec,
         in_keys=["concentration1", "concentration0"],
         distribution_class=lambda concentration1, concentration0: torch.distributions.Independent(
-            Beta(concentration1, concentration0), 1
+            torch.distributions.Beta(concentration1, concentration0), 1
         ),
         return_log_prob=True,
         safe=True,

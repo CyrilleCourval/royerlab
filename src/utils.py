@@ -70,15 +70,19 @@ def gkp_coeffs_n_1(n_max, j_max, beta):
 
 # <n|cat+>
 def cat_coeffs_even(n_max, alpha):
-    """Compute Fock coefficients of cat- eigenstate."""
     n = np.arange(n_max + 1)
-    ln_coeffs = -0.5 * np.abs(alpha) ** 2 + n * np.log(alpha) - 0.5 * ss.loggamma(n + 1)
-    return np.exp(ln_coeffs) * (1 + (-1) ** n)
+    exp_factor = np.exp(-0.5 * np.abs(alpha) ** 2)
+    coeffs = (
+        exp_factor * (alpha**n * (1 + (-1) ** n)) / np.exp(0.5 * ss.loggamma(n + 1))
+    )
+    return coeffs
 
 
 # <n|cat->
 def cat_coeffs_odd(n_max, alpha):
-    """Compute Fock coefficients of cat- eigenstate."""
     n = np.arange(n_max + 1)
-    ln_coeffs = -0.5 * np.abs(alpha) ** 2 + n * np.log(alpha) - 0.5 * ss.loggamma(n + 1)
-    return np.exp(ln_coeffs) * (1 - (-1) ** n)
+    exp_factor = np.exp(-0.5 * np.abs(alpha) ** 2)
+    coeffs = (
+        exp_factor * (alpha**n * (1 - (-1) ** n)) / np.exp(0.5 * ss.loggamma(n + 1))
+    )
+    return coeffs
