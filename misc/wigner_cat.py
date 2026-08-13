@@ -1,7 +1,11 @@
+from pathlib import Path
+import sys
 import dynamiqs as dq
 import matplotlib.pyplot as plt
 import torch
-from src.env import GKP_Env
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.env import Env
 
 
 def torch_ket_to_dq(psi_torch):
@@ -14,12 +18,12 @@ def torch_rho_to_dq(rho_torch, dims=None):
     return dq.asqarray(state_np, dims=dims)
 
 
-env = GKP_Env(
+env = Env(
     N=40,
     T=5,
     j_max=7,
     beta=0.3,
-    alpha_cat=0.01,
+    alpha_cat=2.5,
     encoding="cat",
     channel_gamma=0.0,
     channel_l_max=8,

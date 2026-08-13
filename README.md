@@ -36,5 +36,5 @@ pip install -r requirements.txt
 
 ## Training Parameters
 
-The training function is `train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5)` in `src/ppo.py` : 
+The training function is `train(beta, alpha_cat, channel_gamma, a_disp, seed, T)` in `src/ppo.py` : 
 - **`beta`** : GKP squeezing parameter. Works best at around 0.3.
