@@ -37,12 +37,17 @@ for i, pi in enumerate(p):
         chi_odd[i, j] = torch.trace(rho_odd @ D_beta)
         chi_even[i, j] = torch.trace(rho_even @ D_beta)
 
+data = chi_odd.real.cpu().numpy()
+max_abs = abs(data).max()
+
 plt.imshow(
     chi_odd.real.cpu().numpy(),
     extent=[x[0].item(), x[-1].item(), p[0].item(), p[-1].item()],
     cmap="bwr",
     origin="lower",
     aspect="equal",
+    vmin=-max_abs,
+    vmax=max_abs,
 )
 plt.colorbar(label=r"Re[$\chi$]")
 plt.xlabel("q")
