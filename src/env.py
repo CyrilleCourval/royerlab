@@ -92,7 +92,7 @@ class Env(EnvBase):
         self.eps_ancilla = eps_ancilla
         self.encoding = encoding
 
-        idx_for_a = torch.arange(1, self.N, device=self.device, dtype=torch.float64)
+        idx_for_a = torch.arange(1, self.N, device=self.device).float()
         a = torch.diag(torch.sqrt(idx_for_a), 1).to(torch.complex128)
         x = (a + a.conj().mT) / 2**0.5
         p = 1j * (a.conj().mT - a) / 2**0.5
@@ -206,11 +206,7 @@ class Env(EnvBase):
         return TensorDict(
             {
                 "observation": self.obs.clone(),
-                "actions_for_rnn": torch.zeros(
-                    (*batch, *self.action_spec.shape),
-                    dtype=torch.float32,
-                    device=self.device,
-                ),
+                "actions_for_rnn": torch.zeros((*batch, *self.action_spec.shape)),
                 "reward_fid": torch.zeros(
                     *batch, 1, dtype=torch.float32, device=self.device
                 ),
@@ -226,18 +222,14 @@ class Env(EnvBase):
         batch = tensordict.batch_size
         if self.obs.shape != (*batch, 2):
             self.obs = torch.broadcast_to(self.obs_reset, (*batch, 2)).clone()
-        action = tensordict["action"].to(torch.float64)  # [*batch, 4]
+        action = tensordict["action"]  # [*batch, 4]
 
         # Map the continuous action to a simple control unitary: a qubit rotation,
         # a displacement on the oscillator, and a second qubit rotation.
         theta = action[..., 0] * torch.pi
         phi = action[..., 1] * 2 * torch.pi
-        beta_re = (2 * action[..., 2] - 1)[
-            ..., None, None
-        ]  # * abs(self.alpha_cat / 1.1)
-        beta_im = (2 * action[..., 3] - 1)[
-            ..., None, None
-        ]  # * abs(self.alpha_cat / 1.1)
+        beta_re = (2 * action[..., 2] - 1)[..., None, None]
+        beta_im = (2 * action[..., 3] - 1)[..., None, None]
         theta_prime = action[..., 4] * 2 * torch.pi
 
         c = torch.cos(theta / 2)
@@ -335,9 +327,9 @@ class Env(EnvBase):
 
         out = TensorDict(
             {
-                "observation": self.obs.clone().to(torch.float32),
-                "actions_for_rnn": action.to(torch.float32),
-                "reward": reward.to(torch.float32),
+                "observation": self.obs.clone(),
+                "actions_for_rnn": action,
+                "reward": reward,
                 "done": done,
                 "terminated": done,
                 "states": self.rho_in.clone(),

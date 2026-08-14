@@ -131,7 +131,7 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
     clip_epsilon = 0.2
     gamma = 0.99
     lmbda = 0.95
-    entropy_eps = 0.0
+    entropy_eps = 0.005
 
     # Build the environment with a batch size matching the PPO rollout size.
     env = TransformedEnv(
@@ -321,6 +321,7 @@ def train(beta, alpha_cat, channel_gamma, a_disp, seed, T=5):
 
                 explained_var_sum += loss_vals["explained_variance"].mean().item()
 
+                loss_vals = loss_module(tensordict_data.to(device))
                 loss_vals["loss_critic"].backward()
                 grad_norm_critic = torch.nn.utils.clip_grad_norm_(
                     value_module.parameters(), max_grad_norm
